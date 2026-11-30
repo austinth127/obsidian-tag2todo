@@ -1,0 +1,125 @@
+# Tag2Todo
+
+Collect tagged todos from anywhere in your vault into one sidebar. Write `#todo` on a line, say "next tuesday", and it shows up under the right day.
+
+- **One sidebar for every tagged todo**, grouped by date, category or note
+- **Natural-language dates**: "friday", "next tuesday", "in 3 days", "dec 12"
+- **Recurring todos**: `🔁 every monday`, `every month on the 15th`, `every 2 weeks when done`
+- **Multiple lists**: `#todo`, `#ideas`, `#backlog`, `#work/todo`, with a switcher, or all at once
+- **Categories** from nested tags (`#todo/home`, `#ideas/app`), with a multi-select filter and colours
+- **Copy as checklist**: the list on screen, as Markdown, ready to paste
+- Works on desktop and mobile. Everything stays local; no network access.
+
+<p>
+  <img src="docs/images/sidebar-date.png" width="32%" alt="Sidebar grouped by date">
+  <img src="docs/images/tag-filter.png" width="32%" alt="Lists and the category filter">
+  <img src="docs/images/sidebar-tags.png" width="32%" alt="Tag view with coloured categories">
+</p>
+
+## Writing todos
+
+Any line with a list tag is a todo. The tag can go anywhere on the line.
+
+```markdown
+#todo call the landlord tomorrow
+- [ ] pick up prescription friday #todo/errands
+#ideas/app a plant-watering reminder
+```
+
+A tag can also head a block. Everything under it, until the next blank line, belongs to it:
+
+```markdown
+#todo this weekend
+- [ ] Hang art in the hallway
+- [ ] Fix the wobbly pan handle
+
+#todo/home plan Sam's birthday dinner saturday
+- they like Thai food          ← plain bullets become notes under the todo
+- keep it under 8 people
+```
+
+Nested lists keep their structure, and a category carries down the indentation until another tag takes over:
+
+```markdown
+#todo apartment stuff
+	#todo/home fix the bathroom fan
+		- [ ] order replacement part          ← home
+		#todo/errands return old part to store
+			- [ ] find receipt                ← errands
+	- [ ] measure the hallway for a rug       ← back to plain #todo
+```
+
+A todo is done when its box is ticked (`- [x]`), or, for lines without a checkbox, when it carries `✅ YYYY-MM-DD`. Ticking in the sidebar writes the change back to the note.
+
+## Dates
+
+Dates are read from your own wording: "tomorrow", "next tuesday", "in 3 days", "Dec 12", "this weekend". Relative words are read against the note's date (a daily note named `2026-11-26` reads "tomorrow" as the 27th), or the note's creation time otherwise.
+
+- A **dashed** date pill means the date was guessed from your wording. Click the pin to write it into the note as `📅 2026-12-01`, which is the format the [Tasks](https://github.com/obsidian-tasks-group/obsidian-tasks) plugin uses.
+- **While typing** on a todo line, a date phrase pops up a suggestion: replace the phrase with `📅 date`, or keep your wording and add the date. Enter accepts, Esc dismisses.
+
+<img src="docs/images/date-suggest.png" width="420" alt="Date suggestion while typing">
+
+## Recurring todos
+
+```markdown
+#todo/home water the plants 🔁 every week 📅 2026-12-03
+- [ ] take out recycling #todo 🔁 every monday
+```
+
+Ticking a recurring todo moves its `📅` date forward in place instead of marking it done. If you missed a few, it jumps to the next date after today rather than piling up.
+
+Rules: `every day`, `every 3 days`, `every other week`, `daily` / `weekly` / `monthly` / `yearly`, `every tuesday`, `every mon, wed and fri`, `every weekday`, `every weekend`, `every month on the 15th`. Add `when done` to count from the day you tick it instead of the due date. Typing "every monday" on a todo line offers to turn it into a rule.
+
+## The sidebar
+
+Open it from the ribbon icon or the **Open todos** command.
+
+- **Lists**: with more than one list set up, chips at the top switch between them, or show all.
+- **Date / Tag / Note** tabs group the list. Within a date group, the most recently edited notes come first.
+- **Eye** shows or hides done todos.
+- **Category filter**: tap to open, select any number of categories. Collapsed, it shows the selected ones that fit on one line, then `+N`.
+- **Copy** puts the current view on the clipboard as a Markdown checklist, respecting the list, tab, done toggle and filter. The copy has no tags or `📅` markers, so pasting it into a note doesn't create duplicate todos.
+- Click a todo to jump to its line.
+
+## Settings
+
+| Setting | Default | |
+|---|---|---|
+| Lists | `todo` | Comma-separated root tags, one per list: `todo, ideas, backlog, work/todo` |
+| Due date marker | `📅` | Written before pinned dates |
+| Suggest dates while typing | on | |
+| Unscheduled first | on | Undated todos at the top, so they get triaged |
+| Colourful categories | on | Colours from your theme's palette |
+| Excluded folders | `Templates` | Comma-separated |
+
+## Install
+
+Not in the community plugin directory yet. Until then:
+
+- **BRAT**: install [BRAT](https://github.com/TfTHacker/obsidian42-brat), then *Add beta plugin* with `austinth127/obsidian-tag2todo`.
+- **Manually**: download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/austinth127/obsidian-tag2todo/releases) into `<vault>/.obsidian/plugins/tag2todo/`, then enable it under Community plugins.
+
+## Development
+
+```sh
+npm install
+npm run dev      # watch build
+npm run build    # type-check + production build
+npm test         # parser, date and recurrence tests
+node demo/build.mjs   # standalone demo page in demo/dist/
+```
+
+`src/core/` (parsing, dates, recurrence, edits, export) has no Obsidian imports and is tested with plain Node. The demo runs the real view and parser in a browser through a small `obsidian` shim; screenshots in `docs/images` come from it.
+
+Releases: bump `version` in `manifest.json` and `package.json`, add it to `versions.json`, then push a tag with the same number (`git tag 0.2.0 && git push --tags`). The workflow builds a draft release with the three plugin files.
+
+Ideas and known gaps live in [BACKLOG.md](BACKLOG.md).
+
+## Credits
+
+Date parsing by [chrono](https://github.com/wanasit/chrono). Date and recurrence markers follow the [Tasks](https://github.com/obsidian-tasks-group/obsidian-tasks) plugin's format.
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,9 @@
+{
+	"id": "tag2todo",
+	"name": "Tag2Todo",
+	"version": "0.2.0",
+	"minAppVersion": "1.5.0",
+	"description": "Collect tagged todos into one sidebar, with natural-language dates, recurring todos, multiple lists and copy-as-checklist.",
+	"author": "Austin Huizinga",
+	"isDesktopOnly": false
+}

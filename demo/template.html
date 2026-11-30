@@ -1,0 +1,142 @@
+<title>Tag2Todo Demo</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap">
+<style>
+/* Layout: page header, then three panes (sidebar / note / typing) — tabs on phone, columns on wide screens. */
+:root {
+  --bg: #f4f4f6; --surface: #ffffff; --surface-2: #f0eff4; --border: #dedce6; --border-2: #c9c6d4;
+  --fg: #1f1d26; --muted: #5d5a6a; --faint: #8f8c9c;
+  --accent: #6c4fd8; --accent-soft: #ece7fb; --on-accent: #ffffff;
+  --error: #c4352b; --orange: #c46a12;
+  --sans: "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #17161c; --surface: #1f1e25; --surface-2: #29272f; --border: #34323d; --border-2: #45424f;
+  --fg: #e7e5ee; --muted: #a9a6b6; --faint: #78758a;
+  --accent: #9a82f2; --accent-soft: #2e2843; --on-accent: #15131c;
+  --error: #f07a70; --orange: #e59a4c; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #17161c; --surface: #1f1e25; --surface-2: #29272f; --border: #34323d; --border-2: #45424f;
+  --fg: #e7e5ee; --muted: #a9a6b6; --faint: #78758a;
+  --accent: #9a82f2; --accent-soft: #2e2843; --on-accent: #15131c;
+  --error: #f07a70; --orange: #e59a4c; color-scheme: dark; }
+
+/* Obsidian's variables, mapped onto the page tokens so the plugin's own styles.css renders as it does in the app */
+:root {
+  --background-primary: var(--surface); --background-secondary: var(--surface);
+  --background-modifier-hover: var(--surface-2); --background-modifier-border: var(--border); --background-modifier-border-hover: var(--border-2);
+  --text-normal: var(--fg); --text-muted: var(--muted); --text-faint: var(--faint);
+  --text-accent: var(--accent); --text-error: var(--error); --color-orange: var(--orange); --color-red: #e93147; --color-yellow: #e0ac00; --color-green: #08b94e; --color-cyan: #00bfbc; --color-blue: #086ddd; --color-purple: #7852ee; --color-pink: #d53984;
+  --interactive-accent: var(--accent); --text-on-accent: var(--on-accent);
+  --tag-color: var(--accent); --tag-background: var(--accent-soft);
+  --font-ui-small: 13px; --font-ui-smaller: 11.5px; --font-semibold: 600;
+  --radius-s: 4px; --radius-m: 6px; --shadow-s: 0 1px 2px rgb(0 0 0 / .12);
+}
+body { background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 14px; }
+.wrap { max-width: 1180px; margin: 0 auto; padding-block: 20px 32px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 16px; }
+header h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
+header p { margin: 4px 0 0; color: var(--muted); max-width: 62ch; line-height: 1.5; }
+.tabs { display: flex; gap: 2px; background: var(--surface-2); padding: 3px; border-radius: 8px; }
+.tabs button { flex: 1; font: inherit; font-size: 13px; font-weight: 500; border: 0; background: transparent; color: var(--muted); padding: 7px 0; border-radius: 6px; cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--surface); color: var(--fg); box-shadow: 0 1px 2px rgb(0 0 0 / .1); }
+.panes { display: grid; gap: 16px; }
+.pane { display: none; min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.pane.is-shown { display: block; }
+.pane-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.pane-head select { margin-left: auto; font: inherit; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--fg); background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; max-width: 60%; }
+.hint { padding: 10px 12px 0; margin: 0; color: var(--faint); font-size: 12px; line-height: 1.45; }
+@media (min-width: 900px) {
+  .tabs { display: none; }
+  .panes { grid-template-columns: 320px 1fr 1fr; align-items: start; }
+  .pane { display: block; }
+}
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* buttons inside the plugin view: Obsidian gives these a base look */
+#sidebar button { font: inherit; border: 0; cursor: pointer; color: var(--fg); display: inline-flex; align-items: center; justify-content: center; }
+#sidebar .clickable-icon { background: transparent; color: var(--muted); border-radius: 4px; }
+#sidebar input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--accent); }
+
+/* note pane */
+#note-body { padding: 14px 16px 18px; font-size: 14.5px; line-height: 1.65; max-height: 70vh; overflow: auto; }
+.ln { padding: 0 6px; margin: 0 -6px; border-radius: 4px; white-space: pre-wrap; word-break: break-word; }
+.ln.hit { background: var(--accent-soft); }
+.ln.flash { animation: flash 1.4s ease-out; }
+@keyframes flash { from { background: var(--accent-soft); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .ln.flash { animation: none; background: var(--accent-soft); } }
+.ln.done { color: var(--faint); text-decoration: line-through; }
+.ln .tab { display: inline-block; width: 22px; }
+.ln .cb { display: inline-block; width: 13px; height: 13px; border: 1.5px solid var(--border-2); border-radius: 3px; margin-right: 8px; vertical-align: -1px; }
+.ln .cb.on { background: var(--accent); border-color: var(--accent); }
+.ln .bullet { color: var(--faint); margin-right: 8px; }
+.ln .hd { font-weight: 600; font-size: 16px; }
+.ln .tag { color: var(--accent); background: var(--accent-soft); padding: 1px 6px; border-radius: 999px; font-size: 13px; text-decoration: none; display: inline-block; }
+.ln .tok { font-family: var(--mono); font-size: 12.5px; color: var(--muted); background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+
+/* typing pane */
+.type-box { padding: 14px 12px 16px; display: grid; gap: 12px; }
+.field { position: relative; }
+#type-input { width: 100%; box-sizing: border-box; font: inherit; font-size: 15px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border-2); background: var(--surface); color: var(--fg); }
+#suggest { position: absolute; left: 0; right: 0; top: calc(100% + 4px); background: var(--surface); border: 1px solid var(--border-2); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / .18); padding: 4px; z-index: 5; }
+.suggestion-item { padding: 7px 10px; border-radius: 6px; cursor: pointer; }
+.suggestion-item.is-selected { background: var(--accent-soft); }
+.tag2todo-suggest-main { font-size: 14px; }
+.tries { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.tries span { font-size: 12px; color: var(--faint); width: 100%; }
+.tries button, .add { font: inherit; font-size: 12.5px; border: 1px solid var(--border); background: var(--surface-2); color: var(--fg); border-radius: 999px; padding: 4px 10px; cursor: pointer; }
+.add { justify-self: start; background: var(--accent); color: var(--on-accent); border-color: var(--accent); border-radius: 6px; padding: 7px 12px; font-weight: 500; }
+#added { color: var(--accent); font-size: 12.5px; margin: 0; }
+.legend { margin: 0; padding: 0 12px 14px; color: var(--muted); font-size: 12.5px; line-height: 1.5; display: grid; gap: 4px; }
+.legend b { font-weight: 600; color: var(--fg); }
+</style>
+<style>/*PLUGIN_CSS*/</style>
+
+<div class="wrap">
+  <header>
+    <h1>Tag2Todo</h1>
+    <p>This page runs the plugin's own parser, sidebar and date-suggest code on sample notes. Tap a todo to open its note, tick boxes, pin guessed dates, and try typing one.</p>
+  </header>
+  <div class="tabs" role="tablist">
+    <button data-tab="sidebar" role="tab">Sidebar</button>
+    <button data-tab="note" role="tab">Note</button>
+    <button data-tab="type" role="tab">Type a todo</button>
+  </div>
+  <div class="panes">
+    <section class="pane" id="pane-sidebar">
+      <div class="pane-head">Todos</div>
+      <div id="sidebar"></div>
+      <div class="legend">
+        <div><b>Dashed date</b> is guessed from your wording. Tap the pin to write it into the note.</div>
+        <div><b>Unscheduled</b> sits on top so undated todos get triaged.</div>
+        <div><b>Repeat icon</b> marks a recurring todo. Ticking it moves the date forward instead of marking it done.</div>
+      </div>
+    </section>
+    <section class="pane" id="pane-note">
+      <div class="pane-head">Note <label class="sr" for="note-select" hidden>Note</label><select id="note-select"></select></div>
+      <div id="note-body"></div>
+    </section>
+    <section class="pane" id="pane-type">
+      <div class="pane-head">Type a todo</div>
+      <p class="hint">On any line with #todo, a date phrase pops a suggestion. Enter or tap accepts, Esc dismisses. In Obsidian this happens in the editor.</p>
+      <div class="type-box">
+        <div class="field">
+          <input id="type-input" value="#todo dentist next tuesday" autocomplete="off" aria-label="Todo text">
+          <div id="suggest" hidden></div>
+        </div>
+        <div class="tries"><span>Try</span>
+          <button data-try="#todo/home change air filter tmrw">tmrw</button>
+          <button data-try="#todo call mom this weekend">this weekend</button>
+          <button data-try="#todo renew passport by dec 12">dec 12</button>
+          <button data-try="#todo/errands return package in 3 days">in 3 days</button>
+          <button data-try="#todo/home take out trash every monday">every monday</button>
+          <button data-try="#todo stretch for 10 minutes">not a date</button>
+        </div>
+        <button class="add" id="add-btn">Add to Inbox note</button>
+        <p id="added" hidden>Added. Check the Sidebar tab.</p>
+      </div>
+    </section>
+  </div>
+</div>
+<script>/*DEMO_JS*/</script>

@@ -1,0 +1,130 @@
+import { MarkdownView, Notice, Plugin, TFile, moment } from "obsidian";
+import { findDates, formatToken, pinDateLine, toggleDoneLine, tokenRegex } from "./core";
+import { IndexedTodo, TodoIndex } from "./todoIndex";
+import { DEFAULT_SETTINGS, Tag2TodoSettings, Tag2TodoSettingTab } from "./settings";
+import { DateSuggest } from "./suggest";
+import { TodoView, VIEW_TYPE } from "./view";
+
+export default class Tag2TodoPlugin extends Plugin {
+	settings!: Tag2TodoSettings;
+	index!: TodoIndex;
+
+	async onload(): Promise<void> {
+		await this.loadSettings();
+		this.index = new TodoIndex(this.app, () => this.settings);
+
+		this.registerView(VIEW_TYPE, (leaf) => new TodoView(leaf, this));
+		this.registerEditorSuggest(new DateSuggest(this));
+		this.addSettingTab(new Tag2TodoSettingTab(this.app, this));
+		this.addRibbonIcon("list-checks", "Open todos", () => void this.activateView());
+
+		this.addCommand({ id: "open-todos", name: "Open todos", callback: () => void this.activateView() });
+		this.addCommand({
+			id: "convert-dates-line",
+			name: "Convert date phrases on current line",
+			editorCallback: (editor) => {
+				const line = editor.getCursor().line;
+				const text = editor.getLine(line);
+				const hits = findDates(text, new Date());
+				if (!hits.length) {
+					new Notice("No date phrases on this line");
+					return;
+				}
+				let out = text;
+				for (const h of [...hits].reverse())
+					out = out.slice(0, h.index) + formatToken(this.settings.dateToken, h.date) + out.slice(h.index + h.phrase.length);
+				editor.setLine(line, out);
+			},
+		});
+		this.addCommand({ id: "rebuild-index", name: "Rebuild todo index", callback: () => void this.index.rebuild() });
+
+		// metadataCache "changed" fires after a file is re-parsed, so tag prefilter is fresh
+		this.registerEvent(this.app.metadataCache.on("changed", (f) => void this.index.update(f)));
+		this.registerEvent(this.app.vault.on("delete", (f) => this.index.remove(f.path)));
+		this.registerEvent(
+			this.app.vault.on("rename", (f, old) => {
+				if (f instanceof TFile) this.index.rename(f, old);
+			}),
+		);
+
+		this.app.workspace.onLayoutReady(() => void this.index.rebuild());
+	}
+
+	async loadSettings(): Promise<void> {
+		const data = ((await this.loadData()) ?? {}) as Partial<Tag2TodoSettings> & { tagFilter?: string | null; rootTag?: string };
+		// v0.1 stored a single tag filter
+		if (typeof data.tagFilter === "string" && !data.tagFilters) data.tagFilters = [data.tagFilter];
+		delete data.tagFilter;
+		// v0.2: one root tag -> list of roots; filters become "root/top"
+		if (typeof data.rootTag === "string" && !data.rootTags) {
+			const root = data.rootTag.replace(/^#/, "").toLowerCase() || "todo";
+			data.rootTags = [root];
+			data.tagFilters = (data.tagFilters ?? []).map((t) => (t ? `${root}/${t}` : root));
+		}
+		delete data.rootTag;
+		this.settings = Object.assign({}, DEFAULT_SETTINGS, data);
+	}
+
+	async saveSettings(): Promise<void> {
+		await this.saveData(this.settings);
+	}
+
+	refreshViews(): void {
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
+			if (leaf.view instanceof TodoView) leaf.view.render();
+		}
+	}
+
+	async activateView(): Promise<void> {
+		const { workspace } = this.app;
+		let leaf = workspace.getLeavesOfType(VIEW_TYPE)[0];
+		if (!leaf) {
+			leaf = workspace.getRightLeaf(false) ?? workspace.getLeaf(true);
+			await leaf.setViewState({ type: VIEW_TYPE, active: true });
+		}
+		await workspace.revealLeaf(leaf);
+	}
+
+	async reveal(item: IndexedTodo): Promise<void> {
+		const leaf = this.app.workspace.getLeaf(false);
+		await leaf.openFile(item.file, { eState: { line: item.line } });
+		const view = leaf.view;
+		if (view instanceof MarkdownView) {
+			const pos = { line: item.line, ch: view.editor.getLine(item.line).length };
+			view.editor.setCursor(pos);
+			view.editor.scrollIntoView({ from: pos, to: pos }, true);
+		}
+	}
+
+	/** Rewrite one line of a file, after checking it still matches what we indexed. */
+	private async editLine(item: IndexedTodo, fn: (line: string) => string): Promise<boolean> {
+		let ok = false;
+		await this.app.vault.process(item.file, (data) => {
+			const lines = data.split("\n");
+			const cur = lines[item.line];
+			if (cur === undefined || cur.replace(/\r$/, "") !== item.raw) return data;
+			const cr = cur.endsWith("\r") ? "\r" : "";
+			lines[item.line] = fn(item.raw) + cr;
+			ok = true;
+			return lines.join("\n");
+		});
+		if (!ok) {
+			new Notice("That note changed since it was indexed — refreshing.");
+			await this.index.update(item.file);
+		}
+		return ok;
+	}
+
+	async toggleDone(item: IndexedTodo): Promise<void> {
+		let after = "";
+		const ok = await this.editLine(item, (line) => (after = toggleDoneLine(line, item, this.settings.dateToken)));
+		if (ok && item.recur && !item.done) {
+			const m = tokenRegex(this.settings.dateToken).exec(after);
+			if (m?.[1]) new Notice(`Repeats ${item.recur.text}. Next: ${moment(m[1]).format("ddd MMM D")}`);
+		}
+	}
+
+	async pinDate(item: IndexedTodo): Promise<void> {
+		await this.editLine(item, (line) => pinDateLine(line, item, this.settings.dateToken));
+	}
+}

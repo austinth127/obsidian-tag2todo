@@ -1,0 +1,460 @@
+import { ItemView, Notice, WorkspaceLeaf, moment, setIcon } from "obsidian";
+import { ExportSection, formatChecklist, fromISO, toISO } from "./core";
+import type { IndexedTodo } from "./todoIndex";
+import type Tag2TodoPlugin from "./main";
+import type { GroupBy } from "./settings";
+
+export const VIEW_TYPE = "tag2todo-todos";
+
+interface Section {
+	key: string;
+	title: string;
+	cls?: string;
+	/** Category key to colour the heading by (tag view) */
+	colour?: string;
+	items: IndexedTodo[];
+}
+
+function dayDiff(iso: string, today: Date): number {
+	return Math.round((fromISO(iso).getTime() - today.getTime()) / 86400000);
+}
+
+const PALETTE = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink"];
+
+/** Stable colour per category key, from the theme's palette. */
+function colourFor(key: string): string {
+	let h = 2166136261;
+	for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
+	return `var(--color-${PALETTE[(h >>> 0) % PALETTE.length]})`;
+}
+
+function paint(el: HTMLElement, key: string): void {
+	el.setCssProps({ "--t2t-c": colourFor(key) });
+	el.addClass("is-coloured");
+}
+
+/** Category key: "root/top" ("root" alone = no category). */
+function catKey(i: { root: string; subtag: string }): string {
+	const top = i.subtag.split("/")[0] ?? "";
+	return top ? `${i.root}/${top}` : i.root;
+}
+
+function dateLabel(iso: string): string {
+	const d = dayDiff(iso, fromISO(toISO(new Date())));
+	return d === 0 ? "Today" : d === 1 ? "Tomorrow" : d === -1 ? "Yesterday" : moment(iso).format(Math.abs(d) < 180 ? "ddd MMM D" : "MMM D, YYYY");
+}
+
+export class TodoView extends ItemView {
+	constructor(leaf: WorkspaceLeaf, private plugin: Tag2TodoPlugin) {
+		super(leaf);
+	}
+
+	getViewType(): string {
+		return VIEW_TYPE;
+	}
+	getDisplayText(): string {
+		return "Todos";
+	}
+	getIcon(): string {
+		return "list-checks";
+	}
+
+	async onOpen(): Promise<void> {
+		this.registerEvent(this.plugin.index.on("changed", () => this.render()));
+		this.render();
+	}
+
+	private get s() {
+		return this.plugin.settings;
+	}
+
+	render(): void {
+		const root = this.contentEl;
+		root.empty();
+		root.addClass("tag2todo-view");
+		root.toggleClass("tag2todo-colours", this.s.colours);
+
+		const all = this.plugin.index.all();
+		if (this.s.activeRoot && !this.s.rootTags.includes(this.s.activeRoot)) this.s.activeRoot = "";
+		const scoped = all.filter((i) => this.inScope(i.root));
+		const open = scoped.filter((i) => !i.done);
+		const filters = this.activeFilters();
+		const visible = scoped.filter((i) => (this.s.showDone || !i.done) && (!filters.length || filters.includes(catKey(i))));
+
+		const sections = this.buildSections(visible, this.s.groupBy);
+		this.current = sections;
+		this.renderLists(root, all.filter((i) => !i.done));
+		this.renderToolbar(root, open);
+
+		if (!sections.some((s) => s.items.length)) {
+			const roots = this.s.activeRoot ? [this.s.activeRoot] : this.s.rootTags;
+			root.createDiv({ cls: "tag2todo-empty", text: `Nothing tagged ${roots.map((r) => "#" + r).join(", ")}. Nice.` });
+			return;
+		}
+		for (const sec of sections) if (sec.items.length) this.renderSection(root, sec);
+	}
+
+	/** More than one list on screen: labels need the list name. */
+	private get multi(): boolean {
+		return !this.s.activeRoot && this.s.rootTags.length > 1;
+	}
+
+	private inScope(root: string): boolean {
+		return !this.s.activeRoot || root === this.s.activeRoot;
+	}
+
+	private rootOfKey(key: string): string {
+		const l = key.toLowerCase();
+		return [...this.s.rootTags].sort((a, b) => b.length - a.length).find((r) => l === r || l.startsWith(r + "/")) ?? "";
+	}
+
+	/** Selected categories that belong to the list(s) on screen. */
+	private activeFilters(): string[] {
+		return this.s.tagFilters.filter((k) => this.inScope(this.rootOfKey(k)));
+	}
+
+	private catLabel(key: string): string {
+		const root = this.rootOfKey(key);
+		const top = key.slice(root.length).replace(/^\//, "");
+		if (this.multi) return top ? `${root}/${top}` : root;
+		return top || "No category";
+	}
+
+	/** List switcher: All · todo · ideas … (only with more than one list) */
+	private renderLists(root: HTMLElement, open: IndexedTodo[]): void {
+		if (this.s.rootTags.length < 2) return;
+		const counts = new Map<string, number>();
+		for (const i of open) counts.set(i.root, (counts.get(i.root) ?? 0) + 1);
+		const bar = root.createDiv({ cls: "tag2todo-lists" });
+		const chip = (label: string, value: string, n: number) => {
+			const b = bar.createEl("button", { cls: "tag2todo-list-chip" + (this.s.activeRoot === value ? " is-active" : "") });
+			b.createSpan({ text: label });
+			b.createSpan({ cls: "tag2todo-count", text: String(n) });
+			b.onclick = () => void this.update({ activeRoot: value });
+		};
+		chip("All", "", open.length);
+		// Same order as entered in settings; "work/todo" -> "Work/Todo"
+		const title = (r: string) => r.split("/").map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join("/");
+		for (const r of this.s.rootTags) chip(title(r), r, counts.get(r) ?? 0);
+	}
+
+	private renderToolbar(root: HTMLElement, open: IndexedTodo[]): void {
+		const bar = root.createDiv({ cls: "tag2todo-toolbar" });
+
+		const modes: [GroupBy, string][] = [
+			["date", "Date"],
+			["tag", "Tag"],
+			["note", "Note"],
+		];
+		const seg = bar.createDiv({ cls: "tag2todo-seg" });
+		for (const [m, label] of modes) {
+			const b = seg.createEl("button", { text: label, cls: this.s.groupBy === m ? "is-active" : "" });
+			b.onclick = () => this.update({ groupBy: m });
+		}
+
+		const done = bar.createEl("button", { cls: "tag2todo-icon-btn clickable-icon", attr: { "aria-label": this.s.showDone ? "Hide done" : "Show done" } });
+		setIcon(done, this.s.showDone ? "eye" : "eye-off");
+		done.onclick = () => this.update({ showDone: !this.s.showDone });
+
+		const copy = bar.createEl("button", { cls: "tag2todo-icon-btn clickable-icon", attr: { "aria-label": "Copy list as checklist" } });
+		setIcon(copy, "copy");
+		copy.onclick = () => void this.copyChecklist();
+
+		this.renderTagFilter(root, open);
+	}
+
+	private ro: ResizeObserver | null = null;
+	private current: Section[] = [];
+
+	/** The list as shown: current tab, done toggle and tag filter. Collapsed sections are included. */
+	checklistText(): { text: string; count: number } {
+		const by = this.s.groupBy;
+		const sections: ExportSection[] = this.current.map((sec) => ({
+			title: sec.title,
+			items: sec.items.map((i) => ({
+				text: i.text,
+				done: i.done,
+				// Absolute dates: "Yesterday" goes stale once pasted
+				dateLabel: i.due ? moment(i.due.date).format(dayDiff(i.due.date, fromISO(toISO(new Date()))) < 180 ? "ddd MMM D" : "MMM D, YYYY") : undefined,
+				recurring: !!i.recur,
+				tag: by !== "tag" && (i.subtag || this.multi) ? (this.multi ? (i.subtag ? `${i.root}/${i.subtag}` : i.root) : i.subtag) : undefined,
+				group: i.group,
+				note: by !== "note" ? i.file.basename : undefined,
+				depth: by === "note" ? i.depth : 0,
+				notes: i.notes,
+			})),
+		}));
+		const label = { date: "Date", tag: "Tag", note: "Note" }[by];
+		const list = this.s.activeRoot ? `#${this.s.activeRoot}` : this.s.rootTags.length > 1 ? "All lists" : "Todos";
+		const bits = [`**${list} — by ${label}**`];
+		const filters = this.activeFilters();
+		if (filters.length) bits.push(filters.map((k) => this.catLabel(k)).join(", "));
+		bits.push(moment().format("MMM D, YYYY"));
+		return { text: formatChecklist(bits.join(" · "), sections), count: sections.reduce((n, s) => n + s.items.length, 0) };
+	}
+
+	private async copyChecklist(): Promise<void> {
+		const { text, count } = this.checklistText();
+		if (!count) {
+			new Notice("Nothing to copy");
+			return;
+		}
+		try {
+			await navigator.clipboard.writeText(text);
+			new Notice(`Copied ${count} todo${count === 1 ? "" : "s"}`);
+		} catch {
+			new Notice("Couldn't reach the clipboard");
+		}
+	}
+
+	async onClose(): Promise<void> {
+		this.ro?.disconnect();
+	}
+
+	/** Accordion of top-level subtags, multi-select. Collapsed: selected tags that fit on one line, then "+N". */
+	private renderTagFilter(root: HTMLElement, open: IndexedTodo[]): void {
+		const counts = new Map<string, number>();
+		for (const i of open) counts.set(catKey(i), (counts.get(catKey(i)) ?? 0) + 1);
+		const selected = new Set(this.activeFilters());
+		const label = (k: string) => this.catLabel(k);
+		const order = (k: string) => this.s.rootTags.indexOf(this.rootOfKey(k));
+		// Per list: "No category" first, then A–Z
+		const keys = [...new Set([...counts.keys(), ...selected])].sort(
+			(a, b) => order(a) - order(b) || (this.rootOfKey(a) === a ? -1 : this.rootOfKey(b) === b ? 1 : a.localeCompare(b)),
+		);
+		// Keep selections that belong to other lists when changing this one
+		const others = this.s.tagFilters.filter((k) => !selected.has(k));
+
+		const box = root.createDiv({ cls: "tag2todo-tags" + (this.s.tagsOpen ? " is-open" : "") });
+		const head = box.createDiv({ cls: "tag2todo-tags-head", attr: { role: "button", tabindex: "0", "aria-expanded": String(this.s.tagsOpen) } });
+		const caret = head.createSpan({ cls: "tag2todo-caret" });
+		setIcon(caret, this.s.tagsOpen ? "chevron-down" : "chevron-right");
+
+		const strip = head.createDiv({ cls: "tag2todo-tags-strip" });
+		const more = head.createSpan({ cls: "tag2todo-tags-more" });
+		if (!selected.size) {
+			strip.createSpan({ cls: "tag2todo-tags-all", text: "All tags" });
+		} else {
+			// Most-used selected tags first, so the ones that fit are the "top" ones
+			const sel = [...selected].sort((a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0));
+			for (const k of sel) paint(strip.createSpan({ cls: "tag2todo-chip is-active", text: label(k) }), k);
+			const clear = head.createEl("button", { cls: "tag2todo-icon-btn clickable-icon", attr: { "aria-label": "Show all tags" } });
+			setIcon(clear, "x");
+			clear.onclick = (e) => {
+				e.stopPropagation();
+				void this.update({ tagFilters: others });
+			};
+		}
+		const toggle = () => void this.update({ tagsOpen: !this.s.tagsOpen });
+		head.onclick = toggle;
+		head.onkeydown = (e) => {
+			if (e.key === "Enter" || e.key === " ") {
+				e.preventDefault();
+				toggle();
+			}
+		};
+
+		// Hide trailing chips that overflow the line, count them in "+N"
+		const fit = () => {
+			const chips = Array.from(strip.querySelectorAll<HTMLElement>(".tag2todo-chip"));
+			chips.forEach((c) => c.classList.remove("is-hidden"));
+			more.classList.add("is-hidden");
+			if (strip.scrollWidth <= strip.clientWidth) return;
+			more.classList.remove("is-hidden");
+			let hidden = 0;
+			for (let i = chips.length - 1; i > 0 && strip.scrollWidth > strip.clientWidth; i--) {
+				chips[i]!.classList.add("is-hidden");
+				hidden++;
+				more.textContent = `+${hidden}`;
+			}
+			if (!hidden) more.classList.add("is-hidden");
+		};
+		this.ro?.disconnect();
+		this.ro = new ResizeObserver(() => fit());
+		this.ro.observe(head);
+		requestAnimationFrame(fit);
+
+		if (!this.s.tagsOpen) return;
+		const list = box.createDiv({ cls: "tag2todo-taglist" });
+		const row = (text: string, n: number, checked: boolean, onToggle: () => void, key?: string) => {
+			const r = list.createEl("label", { cls: "tag2todo-tagrow" + (checked ? " is-checked" : "") });
+			if (key) paint(r, key);
+			const cb = r.createEl("input", { type: "checkbox" });
+			cb.checked = checked;
+			cb.onchange = onToggle;
+			r.createSpan({ cls: "tag2todo-tagname", text });
+			r.createSpan({ cls: "tag2todo-count", text: String(n) });
+		};
+		row("All", open.length, !selected.size, () => void this.update({ tagFilters: others }));
+		for (const k of keys) {
+			row(
+				label(k),
+				counts.get(k) ?? 0,
+				selected.has(k),
+				() => {
+					const next = new Set(selected);
+					if (next.has(k)) next.delete(k);
+					else next.add(k);
+					void this.update({ tagFilters: [...others, ...next] });
+				},
+				k,
+			);
+		}
+	}
+
+	private async update(patch: Partial<typeof this.s>): Promise<void> {
+		Object.assign(this.s, patch);
+		await this.plugin.saveSettings();
+		this.render();
+	}
+
+	private buildSections(items: IndexedTodo[], by: GroupBy): Section[] {
+		const today = fromISO(toISO(new Date()));
+		const byDue = (a: IndexedTodo, b: IndexedTodo) =>
+			(a.due?.date ?? "9999").localeCompare(b.due?.date ?? "9999") ||
+			b.file.stat.mtime - a.file.stat.mtime ||
+			a.line - b.line;
+
+		if (by === "date") {
+			const secs: Record<string, Section> = {
+				overdue: { key: "overdue", title: "Overdue", cls: "is-overdue", items: [] },
+				today: { key: "today", title: "Today", cls: "is-today", items: [] },
+				tomorrow: { key: "tomorrow", title: "Tomorrow", items: [] },
+				week: { key: "week", title: "Next 7 days", items: [] },
+				later: { key: "later", title: "Later", items: [] },
+				none: { key: "none", title: "Unscheduled", cls: "is-unscheduled", items: [] },
+				done: { key: "done", title: "Done", items: [] },
+			};
+			for (const i of items) {
+				if (i.done) {
+					secs.done!.items.push(i);
+					continue;
+				}
+				if (!i.due) {
+					secs.none!.items.push(i);
+					continue;
+				}
+				const d = dayDiff(i.due.date, today);
+				const k = d < 0 ? "overdue" : d === 0 ? "today" : d === 1 ? "tomorrow" : d <= 7 ? "week" : "later";
+				secs[k]!.items.push(i);
+			}
+			// Within each time bucket: most recently edited note first, then note order
+			const byEdited = (a: IndexedTodo, b: IndexedTodo) =>
+				b.file.stat.mtime - a.file.stat.mtime || a.file.path.localeCompare(b.file.path) || a.line - b.line;
+			for (const s of Object.values(secs)) s.items.sort(byEdited);
+			const order = ["overdue", "today", "tomorrow", "week", "later"];
+			if (this.s.unscheduledFirst) order.unshift("none");
+			else order.push("none");
+			order.push("done");
+			return order.map((k) => secs[k]!);
+		}
+
+		const groups = new Map<string, IndexedTodo[]>();
+		for (const i of items) {
+			const k = by === "tag" ? (i.subtag ? `${i.root}/${i.subtag}` : i.root) : i.file.path;
+			if (!groups.has(k)) groups.set(k, []);
+			groups.get(k)!.push(i);
+		}
+		const rootIdx = (k: string) => this.s.rootTags.indexOf(groups.get(k)![0]!.root);
+		const keys = [...groups.keys()].sort((a, b) => {
+			if (by === "tag") {
+				const ra = groups.get(a)![0]!, rb = groups.get(b)![0]!;
+				return rootIdx(a) - rootIdx(b) || (ra.subtag === "" ? -1 : rb.subtag === "" ? 1 : ra.subtag.localeCompare(rb.subtag));
+			}
+			// notes: most recently modified first
+			return groups.get(b)![0]!.file.stat.mtime - groups.get(a)![0]!.file.stat.mtime;
+		});
+		return keys.map((k) => {
+			const first = groups.get(k)![0]!;
+			return {
+				key: `${by}:${k}`,
+				title: by === "tag" ? (this.multi ? k : first.subtag || "No category") : first.file.basename,
+				cls: by === "tag" && !first.subtag && !this.multi ? "is-unscheduled" : undefined,
+				colour: by === "tag" ? catKey(first) : undefined,
+				items: by === "note" ? groups.get(k)!.sort((a, b) => a.line - b.line) : groups.get(k)!.sort(byDue),
+			};
+		});
+	}
+
+	private renderSection(root: HTMLElement, sec: Section): void {
+		const collapsed = this.s.collapsed.includes(sec.key);
+		const el = root.createDiv({ cls: "tag2todo-section " + (sec.cls ?? "") + (collapsed ? " is-collapsed" : "") });
+		if (sec.colour) paint(el, sec.colour);
+		const head = el.createDiv({ cls: "tag2todo-section-head" });
+		const caret = head.createSpan({ cls: "tag2todo-caret" });
+		setIcon(caret, collapsed ? "chevron-right" : "chevron-down");
+		head.createSpan({ cls: "tag2todo-section-title", text: sec.title });
+		head.createSpan({ cls: "tag2todo-count", text: String(sec.items.length) });
+		head.onclick = () => {
+			const c = new Set(this.s.collapsed);
+			if (c.has(sec.key)) c.delete(sec.key);
+			else c.add(sec.key);
+			void this.update({ collapsed: [...c] });
+		};
+		if (collapsed) return;
+
+		const list = el.createDiv({ cls: "tag2todo-list" });
+		const showNote = this.s.groupBy !== "note";
+		const showTag = this.s.groupBy !== "tag";
+		for (const item of sec.items) this.renderItem(list, item, showNote, showTag);
+	}
+
+	private renderItem(list: HTMLElement, item: IndexedTodo, showNote: boolean, showTag: boolean): void {
+		const row = list.createDiv({ cls: "tag2todo-item" + (item.done ? " is-done" : "") });
+		if (this.s.groupBy === "note" && item.depth) {
+			row.addClass("is-nested");
+			row.setCssProps({ "--t2t-depth": String(item.depth) });
+		}
+
+		const cb = row.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox" });
+		cb.checked = item.done;
+		cb.onclick = (e) => {
+			e.stopPropagation();
+			void this.plugin.toggleDone(item);
+		};
+
+		const body = row.createDiv({ cls: "tag2todo-body" });
+		body.createDiv({ cls: "tag2todo-text", text: item.text });
+		if (item.notes.length) {
+			const notes = body.createDiv({ cls: "tag2todo-notes" });
+			for (const n of item.notes) {
+				const el = notes.createDiv({ cls: "tag2todo-note-line", text: n.text });
+				if (n.level) {
+					el.addClass("is-nested");
+					el.setCssProps({ "--t2t-level": String(n.level) });
+				}
+			}
+		}
+		const meta = body.createDiv({ cls: "tag2todo-meta" });
+
+		if (item.due) {
+			const d = dayDiff(item.due.date, fromISO(toISO(new Date())));
+			const label = dateLabel(item.due.date);
+			const pill = meta.createSpan({
+				cls: "tag2todo-pill tag2todo-date" + (d < 0 && !item.done ? " is-overdue" : "") + (item.due.explicit ? "" : " is-inferred"),
+				text: label,
+				attr: { "aria-label": item.due.explicit ? item.due.date : `Read from "${item.due.phrase}" → ${item.due.date}` },
+			});
+			if (item.recur) {
+				const r = pill.createSpan({ cls: "tag2todo-recur", attr: { "aria-label": `Repeats ${item.recur.text}` } });
+				setIcon(r, "repeat");
+			}
+			if (!item.due.explicit && !item.dueInherited && !item.done && !item.recur) {
+				const pin = pill.createSpan({ cls: "tag2todo-pin", attr: { "aria-label": `Pin: write ${this.s.dateToken} ${item.due.date} into the note` } });
+				setIcon(pin, "pin");
+				pin.onclick = (e) => {
+					e.stopPropagation();
+					void this.plugin.pinDate(item);
+				};
+			}
+		}
+		if (showTag && (item.subtag || this.multi)) {
+			const text = this.multi ? (item.subtag ? `${item.root}/${item.subtag}` : item.root) : item.subtag;
+			paint(meta.createSpan({ cls: "tag2todo-pill tag2todo-tag", text }), catKey(item));
+		}
+		if (item.group) meta.createSpan({ cls: "tag2todo-group", text: item.group });
+		if (showNote) meta.createSpan({ cls: "tag2todo-note", text: item.file.basename });
+
+		row.onclick = () => void this.plugin.reveal(item);
+	}
+}
