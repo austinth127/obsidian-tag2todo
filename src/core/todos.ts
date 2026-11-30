@@ -18,6 +18,10 @@
 // "#todo text" followed by unindented plain lines (no bullets) stays a single todo.
 // Children inherit tag and date from their nearest todo ancestor unless they set their own.
 // Done = checked box "[x]" or a "✅ YYYY-MM-DD" marker (used for non-checkbox lines).
+//
+// Todos nested under another todo record it as their parent. Numbered checkbox
+// siblings ("1. [ ]", "2. [ ]") are steps in order: only the first open one is
+// active, later open ones wait on it.
 
 import { extractDate, DateHit, NumericDates } from "./dates";
 import { firstDue, readRecur, RecurHit } from "./recur";
@@ -50,6 +54,10 @@ export interface TodoItem {
 	notes: { text: string; level: number }[];
 	/** "🔁 every …" rule, if this todo repeats */
 	recur: RecurHit | null;
+	/** Line of the todo this one is nested under */
+	parent?: number;
+	/** Numbered step: line of the earlier open step it waits on */
+	waitingOn?: number;
 }
 
 export interface ParseOptions {
@@ -65,7 +73,7 @@ export interface ParseOptions {
 	plainRecur?: boolean;
 }
 
-const LIST = /^(\s*)(?:[-*+]|\d+[.)])\s+(?:\[(.)\]\s+)?/;
+const LIST = /^(\s*)([-*+]|\d+[.)])\s+(?:\[(.)\]\s+)?/;
 const HEADING = /^\s*#{1,6}\s+(.*)$/;
 const FENCE = /^\s*(```|~~~)/;
 
@@ -104,13 +112,15 @@ function cleanText(s: string, token: string): string {
 interface LineInfo {
 	listIndent: number | null;
 	box: string | null;
+	/** "1." / "2)" marker */
+	ordered: boolean;
 	body: string; // line with list marker removed
 }
 
 function lineInfo(line: string): LineInfo {
 	const m = LIST.exec(line);
-	if (!m) return { listIndent: null, box: null, body: line.trim() };
-	return { listIndent: indentOf(m[1] ?? ""), box: m[2] ?? null, body: line.slice(m[0].length).trim() };
+	if (!m) return { listIndent: null, box: null, ordered: false, body: line.trim() };
+	return { listIndent: indentOf(m[1] ?? ""), box: m[3] ?? null, ordered: /\d/.test(m[2]!), body: line.slice(m[0].length).trim() };
 }
 
 export function parseTodos(source: string, opts: ParseOptions): TodoItem[] {
@@ -216,6 +226,7 @@ export function parseTodos(source: string, opts: ParseOptions): TodoItem[] {
 		const stack: Node[] = [base];
 		let section: string | undefined;
 		const noteIndent = new Map<TodoItem, number>();
+		const steps = new Map<Node, TodoItem[]>();
 
 		for (let j = i + 1; j < lines.length; j++) {
 			const cl = lines[j]!;
@@ -247,17 +258,30 @@ export function parseTodos(source: string, opts: ParseOptions): TodoItem[] {
 			}
 
 			const tag = childTag?.tag ?? parent.tag;
-			const item = makeItem(j, tag, lineInfo(cl), ci.body, {
+			const li = lineInfo(cl);
+			// A line with its own tag, not indented under the header, is its own todo
+			const own = !!childTag && parent === base && !isList && indent <= lineIndent;
+			const item = makeItem(j, tag, li, ci.body, {
 				depth: parent.depth,
-				group: parent.item?.text,
+				group: own ? undefined : parent.item?.text,
 				section,
+				parent: own ? undefined : parent.item?.line,
 			});
+			if (li.ordered && li.box !== null) {
+				if (!steps.has(parent)) steps.set(parent, []);
+				steps.get(parent)!.push(item);
+			}
 			if (!item.due && parent.due) {
 				item.due = parent.due;
 				item.dueInherited = true;
 			}
 			items.push(item);
 			stack.push({ indent, item, tag, due: item.due, depth: parent.depth + 1 });
+		}
+		for (const seq of steps.values()) {
+			const active = seq.find((s) => !s.done);
+			if (!active) continue;
+			for (const s of seq) if (s.line > active.line && !s.done) s.waitingOn = active.line;
 		}
 	}
 	return items;

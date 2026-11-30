@@ -1,5 +1,5 @@
 import { ItemView, Notice, WorkspaceLeaf, moment, setIcon } from "obsidian";
-import { ExportSection, formatChecklist, fromISO, toISO } from "./core";
+import { buildForest, earliestDue, ExportSection, flatten, formatChecklist, fromISO, toISO, TreeNode } from "./core";
 import type { IndexedTodo } from "./todoIndex";
 import type Tag2TodoPlugin from "./main";
 import type { GroupBy } from "./settings";
@@ -12,8 +12,12 @@ interface Section {
 	cls?: string;
 	/** Category key to colour the heading by (tag view) */
 	colour?: string;
-	items: IndexedTodo[];
+	roots: Node[];
 }
+
+type Node = TreeNode<IndexedTodo>;
+
+const count = (roots: Node[]) => flatten(roots).length;
 
 function dayDiff(iso: string, today: Date): number {
 	return Math.round((fromISO(iso).getTime() - today.getTime()) / 86400000);
@@ -86,12 +90,12 @@ export class TodoView extends ItemView {
 		this.renderLists(root, all.filter((i) => !i.done));
 		this.renderToolbar(root, open);
 
-		if (!sections.some((s) => s.items.length)) {
+		if (!sections.some((s) => s.roots.length)) {
 			const roots = this.s.activeRoot ? [this.s.activeRoot] : this.s.rootTags;
 			root.createDiv({ cls: "tag2todo-empty", text: `Nothing tagged ${roots.map((r) => "#" + r).join(", ")}. Nice.` });
 			return;
 		}
-		for (const sec of sections) if (sec.items.length) this.renderSection(root, sec);
+		for (const sec of sections) if (sec.roots.length) this.renderSection(root, sec);
 	}
 
 	/** More than one list on screen: labels need the list name. */
@@ -171,18 +175,21 @@ export class TodoView extends ItemView {
 		const by = this.s.groupBy;
 		const sections: ExportSection[] = this.current.map((sec) => ({
 			title: sec.title,
-			items: sec.items.map((i) => ({
+			items: flatten(sec.roots).map(({ node, depth }) => {
+				const i = node.item;
+				return {
 				text: i.text,
 				done: i.done,
 				// Absolute dates: "Yesterday" goes stale once pasted
 				dateLabel: i.due ? moment(i.due.date).format(dayDiff(i.due.date, fromISO(toISO(new Date()))) < 180 ? "ddd MMM D" : "MMM D, YYYY") : undefined,
 				recurring: !!i.recur,
 				tag: by !== "tag" && (i.subtag || this.multi) ? (this.multi ? (i.subtag ? `${i.root}/${i.subtag}` : i.root) : i.subtag) : undefined,
-				group: i.group,
-				note: by !== "note" ? i.file.basename : undefined,
-				depth: by === "note" ? i.depth : 0,
+				group: depth ? undefined : i.group,
+				note: by !== "note" && !depth ? i.file.basename : undefined,
+				depth,
 				notes: i.notes,
-			})),
+				};
+			}),
 		}));
 		const label = { date: "Date", tag: "Tag", note: "Note" }[by];
 		const list = this.s.activeRoot ? `#${this.s.activeRoot}` : this.s.rootTags.length > 1 ? "All lists" : "Todos";
@@ -310,38 +317,40 @@ export class TodoView extends ItemView {
 
 	private buildSections(items: IndexedTodo[], by: GroupBy): Section[] {
 		const today = fromISO(toISO(new Date()));
-		const byDue = (a: IndexedTodo, b: IndexedTodo) =>
-			(a.due?.date ?? "9999").localeCompare(b.due?.date ?? "9999") ||
-			b.file.stat.mtime - a.file.stat.mtime ||
-			a.line - b.line;
+		const tagKey = (i: IndexedTodo) => (i.subtag ? `${i.root}/${i.subtag}` : i.root);
+		// Children nest under their parent; in the tag view only within the same category
+		const roots = buildForest(items, (i) => i.file.path, by === "tag" ? (c, p) => tagKey(c) === tagKey(p) : undefined);
+		const due = new Map(roots.map((r) => [r, earliestDue(r)]));
+		const byDue = (a: Node, b: Node) =>
+			(due.get(a) ?? "9999").localeCompare(due.get(b) ?? "9999") ||
+			b.item.file.stat.mtime - a.item.file.stat.mtime ||
+			a.item.line - b.item.line;
 
 		if (by === "date") {
 			const secs: Record<string, Section> = {
-				overdue: { key: "overdue", title: "Overdue", cls: "is-overdue", items: [] },
-				today: { key: "today", title: "Today", cls: "is-today", items: [] },
-				tomorrow: { key: "tomorrow", title: "Tomorrow", items: [] },
-				week: { key: "week", title: "Next 7 days", items: [] },
-				later: { key: "later", title: "Later", items: [] },
-				none: { key: "none", title: "Unscheduled", cls: "is-unscheduled", items: [] },
-				done: { key: "done", title: "Done", items: [] },
+				overdue: { key: "overdue", title: "Overdue", cls: "is-overdue", roots: [] },
+				today: { key: "today", title: "Today", cls: "is-today", roots: [] },
+				tomorrow: { key: "tomorrow", title: "Tomorrow", roots: [] },
+				week: { key: "week", title: "Next 7 days", roots: [] },
+				later: { key: "later", title: "Later", roots: [] },
+				none: { key: "none", title: "Unscheduled", cls: "is-unscheduled", roots: [] },
+				done: { key: "done", title: "Done", roots: [] },
 			};
-			for (const i of items) {
-				if (i.done) {
-					secs.done!.items.push(i);
-					continue;
+			// A tree goes where its earliest open date puts it
+			for (const r of roots) {
+				const date = due.get(r);
+				let k = "none";
+				if (r.item.done) k = "done";
+				else if (date) {
+					const d = dayDiff(date, today);
+					k = d < 0 ? "overdue" : d === 0 ? "today" : d === 1 ? "tomorrow" : d <= 7 ? "week" : "later";
 				}
-				if (!i.due) {
-					secs.none!.items.push(i);
-					continue;
-				}
-				const d = dayDiff(i.due.date, today);
-				const k = d < 0 ? "overdue" : d === 0 ? "today" : d === 1 ? "tomorrow" : d <= 7 ? "week" : "later";
-				secs[k]!.items.push(i);
+				secs[k]!.roots.push(r);
 			}
 			// Within each time bucket: most recently edited note first, then note order
-			const byEdited = (a: IndexedTodo, b: IndexedTodo) =>
-				b.file.stat.mtime - a.file.stat.mtime || a.file.path.localeCompare(b.file.path) || a.line - b.line;
-			for (const s of Object.values(secs)) s.items.sort(byEdited);
+			const byEdited = (a: Node, b: Node) =>
+				b.item.file.stat.mtime - a.item.file.stat.mtime || a.item.file.path.localeCompare(b.item.file.path) || a.item.line - b.item.line;
+			for (const s of Object.values(secs)) s.roots.sort(byEdited);
 			const order = ["overdue", "today", "tomorrow", "week", "later"];
 			if (this.s.unscheduledFirst) order.unshift("none");
 			else order.push("none");
@@ -349,29 +358,30 @@ export class TodoView extends ItemView {
 			return order.map((k) => secs[k]!);
 		}
 
-		const groups = new Map<string, IndexedTodo[]>();
-		for (const i of items) {
-			const k = by === "tag" ? (i.subtag ? `${i.root}/${i.subtag}` : i.root) : i.file.path;
+		const groups = new Map<string, Node[]>();
+		for (const r of roots) {
+			const k = by === "tag" ? tagKey(r.item) : r.item.file.path;
 			if (!groups.has(k)) groups.set(k, []);
-			groups.get(k)!.push(i);
+			groups.get(k)!.push(r);
 		}
-		const rootIdx = (k: string) => this.s.rootTags.indexOf(groups.get(k)![0]!.root);
+		const first = (k: string) => groups.get(k)![0]!.item;
+		const rootIdx = (k: string) => this.s.rootTags.indexOf(first(k).root);
 		const keys = [...groups.keys()].sort((a, b) => {
 			if (by === "tag") {
-				const ra = groups.get(a)![0]!, rb = groups.get(b)![0]!;
+				const ra = first(a), rb = first(b);
 				return rootIdx(a) - rootIdx(b) || (ra.subtag === "" ? -1 : rb.subtag === "" ? 1 : ra.subtag.localeCompare(rb.subtag));
 			}
 			// notes: most recently modified first
-			return groups.get(b)![0]!.file.stat.mtime - groups.get(a)![0]!.file.stat.mtime;
+			return first(b).file.stat.mtime - first(a).file.stat.mtime;
 		});
 		return keys.map((k) => {
-			const first = groups.get(k)![0]!;
+			const f = first(k);
 			return {
 				key: `${by}:${k}`,
-				title: by === "tag" ? (this.multi ? k : first.subtag || "No category") : first.file.basename,
-				cls: by === "tag" && !first.subtag && !this.multi ? "is-unscheduled" : undefined,
-				colour: by === "tag" ? catKey(first) : undefined,
-				items: by === "note" ? groups.get(k)!.sort((a, b) => a.line - b.line) : groups.get(k)!.sort(byDue),
+				title: by === "tag" ? (this.multi ? k : f.subtag || "No category") : f.file.basename,
+				cls: by === "tag" && !f.subtag && !this.multi ? "is-unscheduled" : undefined,
+				colour: by === "tag" ? catKey(f) : undefined,
+				roots: by === "note" ? groups.get(k)!.sort((a, b) => a.item.line - b.item.line) : groups.get(k)!.sort(byDue),
 			};
 		});
 	}
@@ -384,7 +394,7 @@ export class TodoView extends ItemView {
 		const caret = head.createSpan({ cls: "tag2todo-caret" });
 		setIcon(caret, collapsed ? "chevron-right" : "chevron-down");
 		head.createSpan({ cls: "tag2todo-section-title", text: sec.title });
-		head.createSpan({ cls: "tag2todo-count", text: String(sec.items.length) });
+		head.createSpan({ cls: "tag2todo-count", text: String(count(sec.roots)) });
 		head.onclick = () => {
 			const c = new Set(this.s.collapsed);
 			if (c.has(sec.key)) c.delete(sec.key);
@@ -396,15 +406,17 @@ export class TodoView extends ItemView {
 		const list = el.createDiv({ cls: "tag2todo-list" });
 		const showNote = this.s.groupBy !== "note";
 		const showTag = this.s.groupBy !== "tag";
-		for (const item of sec.items) this.renderItem(list, item, showNote, showTag);
+		for (const { node, depth, parent } of flatten(sec.roots)) this.renderItem(list, node, depth, showNote, showTag, parent?.item);
 	}
 
-	private renderItem(list: HTMLElement, item: IndexedTodo, showNote: boolean, showTag: boolean): void {
-		const row = list.createDiv({ cls: "tag2todo-item" + (item.done ? " is-done" : "") });
-		if (this.s.groupBy === "note" && item.depth) {
+	private renderItem(list: HTMLElement, node: Node, depth: number, showNote: boolean, showTag: boolean, parent?: IndexedTodo): void {
+		const item = node.item;
+		const row = list.createDiv({ cls: "tag2todo-item" + (item.done ? " is-done" : "") + (node.waiting && !item.done ? " is-waiting" : "") });
+		if (depth) {
 			row.addClass("is-nested");
-			row.setCssProps({ "--t2t-depth": String(item.depth) });
+			row.setCssProps({ "--t2t-depth": String(depth) });
 		}
+		if (node.waiting && !item.done) row.setAttr("aria-label", "Waiting on an earlier step");
 
 		const cb = row.createEl("input", { type: "checkbox", cls: "task-list-item-checkbox" });
 		cb.checked = item.done;
@@ -427,7 +439,8 @@ export class TodoView extends ItemView {
 		}
 		const meta = body.createDiv({ cls: "tag2todo-meta" });
 
-		if (item.due) {
+		// A nested todo's date is only worth showing when it's its own
+		if (item.due && !(parent && item.dueInherited && parent.due?.date === item.due.date)) {
 			const d = dayDiff(item.due.date, fromISO(toISO(new Date())));
 			const label = dateLabel(item.due.date);
 			const pill = meta.createSpan({
@@ -448,11 +461,14 @@ export class TodoView extends ItemView {
 				};
 			}
 		}
+		// Nested rows: the parent already shows the note, and the tag unless it differs
+		if (parent) showNote = false;
+		if (parent && parent.tag.toLowerCase() === item.tag.toLowerCase()) showTag = false;
 		if (showTag && (item.subtag || this.multi)) {
 			const text = this.multi ? (item.subtag ? `${item.root}/${item.subtag}` : item.root) : item.subtag;
 			paint(meta.createSpan({ cls: "tag2todo-pill tag2todo-tag", text }), catKey(item));
 		}
-		if (item.group) meta.createSpan({ cls: "tag2todo-group", text: item.group });
+		if (item.group && !depth) meta.createSpan({ cls: "tag2todo-group", text: item.group });
 		if (showNote) meta.createSpan({ cls: "tag2todo-note", text: item.file.basename });
 
 		row.onclick = () => void this.plugin.reveal(item);

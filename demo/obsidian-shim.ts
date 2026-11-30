@@ -12,6 +12,7 @@ declare global {
 		addClass(c: string): void;
 		toggleClass(c: string, on: boolean): void;
 		setCssProps(props: Record<string, string>): void;
+		setAttr(k: string, v: string): void;
 	}
 }
 const P = HTMLElement.prototype as any;
@@ -30,6 +31,7 @@ P.empty = function () { this.replaceChildren(); };
 P.addClass = function (c: string) { this.classList.add(c); };
 P.toggleClass = function (c: string, on: boolean) { this.classList.toggle(c, on); };
 P.setCssProps = function (props: Record<string, string>) { for (const [k, v] of Object.entries(props)) this.style.setProperty(k, v); };
+P.setAttr = function (k: string, v: string) { this.setAttribute(k, v); };
 
 const ICONS: Record<string, string> = {
 	copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',

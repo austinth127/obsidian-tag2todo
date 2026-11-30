@@ -6,7 +6,7 @@ import path from "node:path";
 
 const out = await esbuild.build({ entryPoints: ["src/core/index.ts"], bundle: true, format: "esm", write: false, platform: "node" });
 const mod = await import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].text).toString("base64"));
-const { parseTodos, dateEndingAt, findDates, findRecur, recurEndingAt, nextDue, toggleDoneLine } = mod;
+const { parseTodos, buildForest, flatten, earliestDue, dateEndingAt, findDates, findRecur, recurEndingAt, nextDue, toggleDoneLine } = mod;
 
 const ref = new Date(2026, 10, 26); // Thu Nov 26 2026
 const opts = { rootTag: "todo", referenceDate: ref, dateToken: "📅" };
@@ -221,6 +221,43 @@ t("checklist export", () => {
 	]);
 	assert.equal(txt, "**Todos**\n\n### Today\n- [ ] call mom · Today · home · [[Inbox]]\n\t- re: trip\n\n### Done\n- [x] pay rent · Dec 1 (repeats)\n");
 	assert.ok(!/#todo|📅/.test(txt));
+});
+
+t("nested todos know their parent", () => {
+	const items = parseTodos("#todo apartment\n\t- [ ] fan\n\t\t- [ ] order part\n\t- [ ] rug", opts);
+	const by = Object.fromEntries(items.map((i) => [i.text, i]));
+	assert.equal(by["fan"].parent, 0);
+	assert.equal(by["order part"].parent, 1);
+	assert.equal(by["rug"].parent, 0);
+	assert.equal(by["apartment"].parent, undefined);
+});
+t("own-tagged line at header indent is not a child", () => {
+	const items = parseTodos("#todo/home water plants\n- [ ] recycling #todo/home\n- [ ] mop", opts);
+	assert.deepEqual(items.map((i) => [i.text, i.parent]), [["water plants", undefined], ["recycling", undefined], ["mop", 0]]);
+});
+t("numbered steps: later open steps wait on the first open one", () => {
+	const src = "#todo/gifts dad's birthday 📅 2026-12-20\n\t1. [x] get a gift\n\t2. [ ] wrap it\n\t3. [ ] mail it 📅 2026-12-15\n\t- [ ] card (unordered)";
+	const items = parseTodos(src, opts);
+	const by = Object.fromEntries(items.map((i) => [i.text, i]));
+	assert.equal(by["get a gift"].waitingOn, undefined);
+	assert.equal(by["wrap it"].waitingOn, undefined);
+	assert.equal(by["mail it"].waitingOn, 2);
+	assert.equal(by["card (unordered)"].waitingOn, undefined);
+});
+t("tree: children nest, steps under bare header hang off the active step", () => {
+	const file = { path: "a.md" };
+	const items = parseTodos("#todo\n1. [ ] get gift\n2. [ ] wrap it\n\n#todo trip\n- [ ] pack\n\t- [ ] socks 📅 2026-11-27", opts).map((i) => ({ ...i, file }));
+	const roots = buildForest(items, (i) => i.file.path);
+	const rows = flatten(roots).map(({ node, depth }) => [node.item.text, depth, node.waiting]);
+	assert.deepEqual(rows, [["get gift", 0, false], ["wrap it", 1, true], ["trip", 0, false], ["pack", 1, false], ["socks", 2, false]]);
+	assert.equal(earliestDue(roots[1]), "2026-11-27");
+});
+t("tree: open child of a done parent stands alone; hidden parent frees children", () => {
+	const file = { path: "a.md" };
+	const items = parseTodos("#todo trip\n- [x] pack\n\t- [ ] socks", opts).map((i) => ({ ...i, file }));
+	assert.deepEqual(buildForest(items, (i) => i.file.path).map((r) => r.item.text), ["trip", "socks"]);
+	const noPack = items.filter((i) => i.text !== "trip");
+	assert.deepEqual(buildForest(noPack, (i) => i.file.path).map((r) => r.item.text), ["pack", "socks"]);
 });
 
 console.log(`\n${n} passed`);

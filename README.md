@@ -4,6 +4,7 @@ Collect tagged todos from anywhere in your vault into one sidebar. Write `#todo`
 
 - **One sidebar for every tagged todo**, grouped by date, category or note
 - **Natural-language dates**: "friday", "next tuesday", "in 3 days", "dec 12", "12-05"
+- **Subtasks and steps**: nested checklists stay nested; numbered ones go in order
 - **Recurring todos**: `water plants weekly`, `recur every monday`, `🔁 every month on the 15th`
 - **Multiple lists**: `#todo`, `#ideas`, `#backlog`, `#work/todo`, with a switcher, or all at once
 - **Categories** from nested tags (`#todo/home`, `#ideas/app`), with a multi-select filter and colours
@@ -47,6 +48,19 @@ Nested lists keep their structure, and a category carries down the indentation u
 		#todo/errands return old part to store
 			- [ ] find receipt                ← errands
 	- [ ] measure the hallway for a rug       ← back to plain #todo
+```
+
+In the sidebar, nested todos show up nested under their parent, in every view. A parent goes wherever its earliest open date puts it, and ticking it ticks its open children too.
+
+### Steps in order
+
+Number the checkboxes and they become steps: only the first open one is active, later ones sit greyed out under it until it's done.
+
+```markdown
+#todo/gifts dad's birthday 📅 12-20
+	1. [ ] get a gift
+	2. [ ] wrap it              ← waits for "get a gift"
+	3. [ ] mail it by 12-15     ← waits too; its own date still counts
 ```
 
 A todo is done when its box is ticked (`- [x]`), or, for lines without a checkbox, when it carries `✅ YYYY-MM-DD`. Ticking in the sidebar writes the change back to the note.

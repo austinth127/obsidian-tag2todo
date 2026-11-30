@@ -81,3 +81,7 @@
 .tag2todo-colours .tag2todo-tagrow.is-coloured .tag2todo-tagname::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--t2t-c); vertical-align: 1px; }
 .tag2todo-colours .tag2todo-section.is-coloured .tag2todo-section-title { color: var(--t2t-c); }
 .tag2todo-colours .tag2todo-section.is-coloured .tag2todo-list { border-left: 2px solid color-mix(in srgb, var(--t2t-c) 45%, transparent); margin-left: 6px; padding-left: 4px; }
+
+/* Numbered steps that wait on an earlier one */
+.tag2todo-item.is-waiting .tag2todo-text { color: var(--text-faint); }
+.tag2todo-item.is-waiting input[type="checkbox"] { opacity: .5; }

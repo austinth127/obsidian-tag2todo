@@ -13,10 +13,11 @@ Ideas and known gaps, not yet scheduled. Newest at the bottom of each section.
 - **Copy as checklist** (2026-11-29): toolbar button copies the current view (tab, done toggle, tag filter) as markdown. No `#todo`/📅 in output, so pasting doesn't duplicate todos. Collapsed sections are included.
 - **Multiple lists + colours** (2026-11-29): `Lists` setting (todo, ideas, work/todo…), switcher at top of sidebar (All or one list), categories coloured by stable hash of the theme palette. Filters stored as `root/top`; old settings migrate.
 - **Number dates + plain repeat words** (2026-11-29): `12-05` (month/day-first/off setting); `recur weekly`, `repeat mondays`, trailing `weekly` count as repeats (trailing form has a toggle).
+- **Child tasks + steps** (2026-11-30): nested todos render as a tree under their parent in every view (date view places a tree by its earliest open date). Ticking a parent ticks open children. Numbered checkbox siblings are sequential: later open steps are greyed as waiting.
 
 ## Known gaps
 
-- Ticking a parent todo doesn't tick its children; Date/Tag views show children flat (with parent as label) rather than grouped under the parent.
+- Tag view: a child in a different category than its parent shows in its own category, not under the parent. Numbered steps need checkboxes (`1. [ ]`); plain `1.` lines stay notes.
 - `#todo text` followed by unindented plain lines stays one todo (by choice, 2026-11-27).
 - Recurring: no completion history is kept (by design of option A). Bare "monthly"/"weekly" in prose can trigger the typing suggestion; Esc dismisses.
 - Colours come from a hash, so two categories can share a colour (8 colours). Could add per-tag colour overrides in settings.

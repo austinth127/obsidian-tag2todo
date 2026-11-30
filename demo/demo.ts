@@ -41,6 +41,11 @@ const notes: Note[] = [
 		"#todo figure out what to get Sam for their birthday",
 		"#todo/home water the plants 🔁 every week 📅 " + iso(-2),
 		"- [ ] take out recycling #todo/home 🔁 every monday",
+		"",
+		"#todo/gifts dad's birthday present 📅 " + iso(20),
+		"\t1. [ ] get a gift",
+		"\t2. [ ] wrap it",
+		"\t3. [ ] mail it 📅 " + iso(12),
 	].join("\n"), 1),
 	mk("Projects.md", [
 		"#todo plan Sam's birthday dinner saturday",

@@ -115,7 +115,53 @@ export default class Tag2TodoPlugin extends Plugin {
 		return ok;
 	}
 
+	/** Open todos nested (at any depth) under this one. */
+	private openDescendants(item: IndexedTodo): IndexedTodo[] {
+		const inFile = this.index.all().filter((i) => i.file === item.file);
+		const out: IndexedTodo[] = [];
+		const walk = (line: number) => {
+			for (const c of inFile) {
+				if (c.parent !== line) continue;
+				if (!c.done && !c.recur) out.push(c);
+				walk(c.line);
+			}
+		};
+		walk(item.line);
+		return out;
+	}
+
+	/** Rewrite several lines of one file at once; all must still match the index. */
+	private async editLines(items: IndexedTodo[], fn: (line: string, item: IndexedTodo) => string): Promise<boolean> {
+		const file = items[0]!.file;
+		let ok = false;
+		await this.app.vault.process(file, (data) => {
+			const lines = data.split("\n");
+			const strip = (l: string | undefined) => l?.replace(/\r$/, "");
+			if (items.some((i) => strip(lines[i.line]) !== i.raw)) return data;
+			for (const i of items) {
+				const cr = lines[i.line]!.endsWith("\r") ? "\r" : "";
+				lines[i.line] = fn(i.raw, i) + cr;
+			}
+			ok = true;
+			return lines.join("\n");
+		});
+		if (!ok) {
+			new Notice("That note changed since it was indexed — refreshing.");
+			await this.index.update(file);
+		}
+		return ok;
+	}
+
 	async toggleDone(item: IndexedTodo): Promise<void> {
+		// Finishing a parent finishes its open children too
+		if (!item.done && !item.recur) {
+			const kids = this.openDescendants(item);
+			if (kids.length) {
+				const ok = await this.editLines([item, ...kids], (line, it) => toggleDoneLine(line, it, this.settings.dateToken));
+				if (ok) new Notice(`Done, with ${kids.length} step${kids.length === 1 ? "" : "s"} under it`);
+				return;
+			}
+		}
 		let after = "";
 		const ok = await this.editLine(item, (line) => (after = toggleDoneLine(line, item, this.settings.dateToken)));
 		if (ok && item.recur && !item.done) {
