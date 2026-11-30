@@ -19,8 +19,8 @@
 // Children inherit tag and date from their nearest todo ancestor unless they set their own.
 // Done = checked box "[x]" or a "✅ YYYY-MM-DD" marker (used for non-checkbox lines).
 
-import { extractDate, DateHit } from "./dates";
-import { firstDue, readRecurToken, RecurHit } from "./recur";
+import { extractDate, DateHit, NumericDates } from "./dates";
+import { firstDue, readRecur, RecurHit } from "./recur";
 
 export interface TodoItem {
 	/** 0-based line in the file */
@@ -59,6 +59,10 @@ export interface ParseOptions {
 	rootTag?: string;
 	referenceDate: Date;
 	dateToken: string;
+	/** How number-only dates (12-05) are read; default month first */
+	numericDates?: NumericDates;
+	/** Treat a trailing "weekly" / "every monday" as a repeat rule without 🔁 */
+	plainRecur?: boolean;
 }
 
 const LIST = /^(\s*)(?:[-*+]|\d+[.)])\s+(?:\[(.)\]\s+)?/;
@@ -158,10 +162,10 @@ export function parseTodos(source: string, opts: ParseOptions): TodoItem[] {
 	): TodoItem => {
 		const raw = lines[line]!;
 		const done = (info.box !== null && info.box !== " ") || /✅\s*\d{4}-\d{2}-\d{2}/u.test(raw);
-		const recur = readRecurToken(text);
+		const recur = readRecur(text, opts.plainRecur ?? true);
 		// Don't let "every tuesday" inside the rule read as a one-off date
 		const dateText = recur ? text.slice(0, recur.tokenIndex) + " ".repeat(recur.tokenLength) + text.slice(recur.tokenIndex + recur.tokenLength) : text;
-		let due = extractDate(dateText, opts.referenceDate, opts.dateToken);
+		let due = extractDate(dateText, opts.referenceDate, opts.dateToken, opts.numericDates);
 		if (!due && recur) due = { date: firstDue(recur.rule, opts.referenceDate), phrase: "", index: -1, explicit: false };
 		return {
 			line,

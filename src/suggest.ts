@@ -43,7 +43,7 @@ export class DateSuggest extends EditorSuggest<DateSuggestion> {
 		// "every tuesday" wins over the plain date inside it
 		const rec = recurEndingAt(before);
 		const phrase = rec && !before.slice(0, rec.index).trimEnd().endsWith(RECUR_MARK) ? rec.phrase : null;
-		const hit = phrase ? null : dateEndingAt(before, new Date());
+		const hit = phrase ? null : dateEndingAt(before, new Date(), s.numericDates);
 		const found = phrase ?? hit?.phrase;
 		if (!found || found.trim().length < 3) return null;
 		// Already a pinned token? don't re-offer

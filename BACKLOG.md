@@ -12,6 +12,7 @@ Ideas and known gaps, not yet scheduled. Newest at the bottom of each section.
 - **Recurring tasks** (2026-11-27): `🔁 every …` rule, ticking rolls 📅 forward in place (option A). Skipped occurrences collapse to one.
 - **Copy as checklist** (2026-11-29): toolbar button copies the current view (tab, done toggle, tag filter) as markdown. No `#todo`/📅 in output, so pasting doesn't duplicate todos. Collapsed sections are included.
 - **Multiple lists + colours** (2026-11-29): `Lists` setting (todo, ideas, work/todo…), switcher at top of sidebar (All or one list), categories coloured by stable hash of the theme palette. Filters stored as `root/top`; old settings migrate.
+- **Number dates + plain repeat words** (2026-11-29): `12-05` (month/day-first/off setting); `recur weekly`, `repeat mondays`, trailing `weekly` count as repeats (trailing form has a toggle).
 
 ## Known gaps
 

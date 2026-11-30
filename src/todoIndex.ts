@@ -49,6 +49,8 @@ export class TodoIndex extends Events {
 		const s = this.settings();
 		const items = parseTodos(text, {
 			rootTags: s.rootTags,
+			numericDates: s.numericDates,
+			plainRecur: s.plainRecur,
 			dateToken: s.dateToken,
 			referenceDate: noteReferenceDate(file.basename, new Date(file.stat.ctime)),
 		}).map((it) => ({ ...it, file }));

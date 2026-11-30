@@ -208,6 +208,12 @@ input.addEventListener("keydown", (e) => {
 document.querySelectorAll<HTMLButtonElement>("[data-try]").forEach((b) => {
 	b.onclick = () => { input.value = b.dataset.try!; input.focus(); input.setSelectionRange(input.value.length, input.value.length); sel = 0; updateSuggest(); };
 });
+// #try=<n>: press the nth "Try" chip on load (for screenshots)
+{
+	const m = /^#try=(\d+)$/.exec(location.hash);
+	const chips = document.querySelectorAll<HTMLButtonElement>("[data-try]");
+	if (m) setTimeout(() => chips[Number(m[1])]?.click(), 0);
+}
 function addToInbox() {
 	const v = input.value.trim();
 	if (!v) return;
@@ -230,7 +236,7 @@ document.querySelectorAll<HTMLElement>("[data-tab]").forEach((b) => (b.onclick =
 
 refresh();
 showNote(notes[0]!, -1, false);
-const fromHash = () => { const h = location.hash.slice(1); setTab(["note", "type"].includes(h) ? h : "sidebar"); };
+const fromHash = () => { const h = location.hash.slice(1); setTab(["note", "type"].includes(h) || h.startsWith("try=") ? (h.startsWith("try=") ? "type" : h) : "sidebar"); };
 window.addEventListener("hashchange", fromHash);
 fromHash();
 input.setSelectionRange(input.value.length, input.value.length);

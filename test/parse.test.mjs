@@ -176,6 +176,43 @@ t("multiple roots", () => {
 
 t("normaliseRoots", () => assert.deepEqual(mod.normaliseRoots(["#Todo", " ideas/ ", "", "todo"]), ["todo", "ideas"]));
 
+t("number dates", () => {
+	const d = (s, mode) => findDates(s, ref, mode).map((h) => h.date);
+	assert.deepEqual(d("dentist 12-05", "mdy"), ["2026-12-05"]);
+	assert.deepEqual(d("dentist 1-10", "mdy"), ["2027-01-10"]); // passed this year -> next
+	assert.deepEqual(d("dentist 05-12", "dmy"), ["2026-12-05"]);
+	assert.deepEqual(d("dentist 05/12/26", "dmy"), ["2026-12-05"]);
+	assert.deepEqual(d("dentist 12/05/26", "mdy"), ["2026-12-05"]);
+	assert.deepEqual(d("dentist 12-05", "off"), []);
+	assert.deepEqual(d("pages 10-12", "off"), []);
+	assert.deepEqual(d("due 2026-12-05", "off"), ["2026-12-05"]); // full ISO always counts
+	assert.deepEqual(d("v1-2 and 3-2-1 and 02-30", "mdy"), []);
+	const [it] = parseTodos("#todo dentist 12-05", { ...opts, numericDates: "mdy" });
+	assert.equal(it.due.date, "2026-12-05");
+});
+
+t("repeat words", () => {
+	const r = (line, o = {}) => parseTodos(line, { ...opts, ...o })[0];
+	assert.equal(r("#todo water plants weekly").recur.text, "weekly");
+	assert.equal(r("#todo write weekly report").recur, null); // not at the end
+	assert.equal(r("#todo recur weekly stretch").recur.text, "weekly"); // keyword: anywhere
+	assert.deepEqual(r("#todo gym repeat mondays and thursdays").recur.rule.days, [1, 4]);
+	assert.equal(r("#todo standup every weekday #work 📅 2026-11-30").recur.text, "every weekday");
+	assert.equal(r("#todo water plants weekly", { plainRecur: false }).recur, null);
+	assert.equal(r("#todo recurring daily vitamins", { plainRecur: false }).recur.text, "daily");
+	// "every monday" at the end: repeat, and due is the next Monday (not a one-off date)
+	const m = r("#todo call mom every monday");
+	assert.equal(m.recur.text, "every monday");
+	assert.equal(m.due.date, "2026-11-30");
+	const e = recurEndingAt("#todo gym recur weekly");
+	assert.equal(e.phrase, "recur weekly");
+	assert.equal(e.text, "weekly");
+	// ticking a keyword repeat rolls the date forward
+	const line = "- [ ] gym #todo repeat mondays";
+	const [g] = parseTodos(line, opts);
+	assert.equal(toggleDoneLine(line, g, "📅", ref), "- [ ] gym #todo repeat mondays 📅 2026-12-07"); // first due Mon Nov 30 done -> next
+});
+
 t("checklist export", () => {
 	const txt = mod.formatChecklist("**Todos**", [
 		{ title: "Today", items: [{ text: "call mom", done: false, dateLabel: "Today", tag: "home", note: "Inbox", notes: [{ text: "re: trip", level: 0 }] }] },

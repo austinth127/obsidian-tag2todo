@@ -1,6 +1,6 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
 import type Tag2TodoPlugin from "./main";
-import { normaliseRoots } from "./core";
+import { NumericDates, normaliseRoots } from "./core";
 
 export type GroupBy = "date" | "tag" | "note";
 
@@ -8,6 +8,10 @@ export interface Tag2TodoSettings {
 	/** Root tags, one per list: todo, ideas, work/todo… */
 	rootTags: string[];
 	dateToken: string;
+	/** Number-only dates: 12-05 month first, day first, or ignored */
+	numericDates: NumericDates;
+	/** "water plants weekly": trailing repeat words count without 🔁 */
+	plainRecur: boolean;
 	unscheduledFirst: boolean;
 	excludeFolders: string;
 	suggestDates: boolean;
@@ -27,6 +31,8 @@ export interface Tag2TodoSettings {
 export const DEFAULT_SETTINGS: Tag2TodoSettings = {
 	rootTags: ["todo"],
 	dateToken: "📅",
+	numericDates: "mdy",
+	plainRecur: true,
 	unscheduledFirst: true,
 	excludeFolders: "Templates",
 	suggestDates: true,
@@ -83,6 +89,31 @@ export class Tag2TodoSettingTab extends PluginSettingTab {
 				t.setValue(this.plugin.settings.suggestDates).onChange(async (v) => {
 					this.plugin.settings.suggestDates = v;
 					await save();
+				}),
+			);
+
+		new Setting(containerEl)
+			.setName("Number dates")
+			.setDesc("How dates written as numbers are read, e.g. 12-05, 12/05, 12-05-26. Turn off if numbers like \"pages 10-12\" get mistaken for dates.")
+			.addDropdown((d) =>
+				d
+					.addOption("mdy", "Month first (12-05 = Dec 5)")
+					.addOption("dmy", "Day first (05-12 = Dec 5)")
+					.addOption("off", "Off")
+					.setValue(this.plugin.settings.numericDates)
+					.onChange(async (v) => {
+						this.plugin.settings.numericDates = v as NumericDates;
+						await save(true);
+					}),
+			);
+
+		new Setting(containerEl)
+			.setName("Repeat words without 🔁")
+			.setDesc("Read \"water plants weekly\" or \"standup every weekday\" as repeating when the rule ends the line. \"recur …\" / \"repeat …\" always count.")
+			.addToggle((t) =>
+				t.setValue(this.plugin.settings.plainRecur).onChange(async (v) => {
+					this.plugin.settings.plainRecur = v;
+					await save(true);
 				}),
 			);
 

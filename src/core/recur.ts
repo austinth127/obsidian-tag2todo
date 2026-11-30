@@ -18,6 +18,8 @@ export interface RecurHit {
 	text: string;
 	phrase: string;
 	index: number;
+	/** Written with "recur" / "repeat", so it counts anywhere on the line */
+	keyword: boolean;
 }
 
 export const RECUR_MARK = "🔁";
@@ -35,15 +37,18 @@ const DAYS: [RegExp, number][] = [
 const DAY_WORD = "(?:sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:day|nesday|sday|rsday|urday)?s?";
 const N_WORD = "(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|other)";
 const WHEN_DONE = "(?:\\s+when\\s+done)?";
+const KW = "(?:recur|recurs|recurring|repeat|repeats|repeating)";
+const DAY_LIST = `${DAY_WORD}(?:\\s*(?:,|and|&)\\s*(?:and\\s+)?${DAY_WORD})*`;
 
 // One combined pattern; alternatives are tried in order.
+// Optional "recur"/"repeat" keyword, then one rule. Groups: 1 keyword, 2–8 rule parts, 9 "when done".
 const RECUR = new RegExp(
-	"\\b(?:" +
+	`\\b(?:(${KW})\\s+(?:on\\s+)?)?(?:` +
 		[
 			// every month on the 15th / every 2 months on the 1st
 			`every\\s+(?:(${N_WORD})\\s+)?months?\\s+on\\s+the\\s+(\\d{1,2})(?:st|nd|rd|th)?`,
 			// every mon, wed and fri
-			`every\\s+(${DAY_WORD}(?:\\s*(?:,|and|&)\\s*(?:and\\s+)?${DAY_WORD})*)`,
+			`every\\s+(${DAY_LIST})`,
 			// every weekday / every weekend
 			`every\\s+(weekday|weekend)s?`,
 			// every 3 days / every other week / every day
@@ -54,6 +59,9 @@ const RECUR = new RegExp(
 		`)(${WHEN_DONE})(?![\\w])`,
 	"gi",
 );
+
+// "repeat mondays", "recur on tue and thu": keyword + weekdays, no "every". Groups: 1 keyword, 2 days, 3 "when done".
+const KW_DAYS = new RegExp(`\\b(${KW})\\s+(?:on\\s+)?(${DAY_LIST})(${WHEN_DONE})(?![\\w])`, "gi");
 
 function num(s: string | undefined): number {
 	if (!s) return 1;
@@ -69,39 +77,60 @@ function dayOf(word: string): number | null {
 
 const UNIT_OF: Record<string, Unit> = { daily: "day", weekly: "week", monthly: "month", yearly: "year", annually: "year" };
 
+function days(list: string): number[] {
+	return [...new Set(list.split(/\s*(?:,|and|&)\s*/i).map(dayOf).filter((d): d is number => d !== null))].sort();
+}
+
+const norm = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+
 function fromMatch(m: RegExpExecArray): RecurHit {
-	const whenDone = /when\s+done/i.test(m[8] ?? "");
+	const whenDone = /when\s+done/i.test(m[9] ?? "");
 	const phrase = m[0];
 	let rule: Rule;
-	if (m[2]) rule = { kind: "monthday", day: Math.min(31, Number(m[2])), n: num(m[1]), whenDone };
-	else if (m[3]) {
-		const days = [...new Set(m[3].split(/\s*(?:,|and|&)\s*/i).map(dayOf).filter((d): d is number => d !== null))].sort();
-		rule = { kind: "weekdays", days, whenDone };
-	} else if (m[4]) rule = { kind: "weekdays", days: m[4].toLowerCase() === "weekday" ? [1, 2, 3, 4, 5] : [0, 6], whenDone };
-	else if (m[6]) rule = { kind: "interval", n: num(m[5]), unit: m[6].toLowerCase() as Unit, whenDone };
-	else rule = { kind: "interval", n: 1, unit: UNIT_OF[m[7]!.toLowerCase()]!, whenDone };
-	return { rule, text: phrase.trim().replace(/\s+/g, " ").toLowerCase(), phrase, index: m.index };
+	if (m[3]) rule = { kind: "monthday", day: Math.min(31, Number(m[3])), n: num(m[2]), whenDone };
+	else if (m[4]) rule = { kind: "weekdays", days: days(m[4]), whenDone };
+	else if (m[5]) rule = { kind: "weekdays", days: m[5].toLowerCase() === "weekday" ? [1, 2, 3, 4, 5] : [0, 6], whenDone };
+	else if (m[7]) rule = { kind: "interval", n: num(m[6]), unit: m[7].toLowerCase() as Unit, whenDone };
+	else rule = { kind: "interval", n: 1, unit: UNIT_OF[m[8]!.toLowerCase()]!, whenDone };
+	// Rule text without the keyword: "recur weekly" -> "weekly"
+	const ruleText = m[1] ? phrase.slice(m[1].length).replace(/^\s+(?:on\s+)?/i, "") : phrase;
+	return { rule, text: norm(ruleText), phrase, index: m.index, keyword: !!m[1] };
+}
+
+function fromKwDays(m: RegExpExecArray): RecurHit {
+	const whenDone = /when\s+done/i.test(m[3] ?? "");
+	return { rule: { kind: "weekdays", days: days(m[2]!), whenDone }, text: norm(`every ${m[2]}${m[3] ?? ""}`), phrase: m[0], index: m.index, keyword: true };
+}
+
+/** Every recurrence phrase in text, in order, without overlaps. */
+function findAll(text: string): RecurHit[] {
+	const hits: RecurHit[] = [];
+	RECUR.lastIndex = 0;
+	for (let m = RECUR.exec(text); m; m = RECUR.exec(text)) hits.push(fromMatch(m));
+	KW_DAYS.lastIndex = 0;
+	for (let m = KW_DAYS.exec(text); m; m = KW_DAYS.exec(text)) hits.push(fromKwDays(m));
+	hits.sort((a, b) => a.index - b.index || b.phrase.length - a.phrase.length);
+	const out: RecurHit[] = [];
+	for (const h of hits) {
+		const last = out[out.length - 1];
+		if (!last || h.index >= last.index + last.phrase.length) out.push(h);
+	}
+	return out;
 }
 
 /** First recurrence phrase anywhere in text. */
 export function findRecur(text: string): RecurHit | null {
-	RECUR.lastIndex = 0;
-	const m = RECUR.exec(text);
-	return m ? fromMatch(m) : null;
+	return findAll(text)[0] ?? null;
 }
 
 /** For the editor: a recurrence phrase ending exactly at the end of `before`. */
 export function recurEndingAt(before: string): RecurHit | null {
-	RECUR.lastIndex = 0;
-	let last: RecurHit | null = null;
-	for (let m = RECUR.exec(before); m; m = RECUR.exec(before)) {
-		if (m.index + m[0].length === before.length) last = fromMatch(m);
-	}
-	return last;
+	const hits = findAll(before).filter((h) => h.index + h.phrase.length === before.length);
+	return hits[hits.length - 1] ?? null;
 }
 
 /** "🔁 every tuesday" inside a line. Rule text runs to the next marker, tag or end. */
-export function readRecurToken(line: string): (RecurHit & { tokenIndex: number; tokenLength: number }) | null {
+export function readRecurToken(line: string): RecurInLine | null {
 	const at = line.indexOf(RECUR_MARK);
 	if (at < 0) return null;
 	const rest = line.slice(at + RECUR_MARK.length);
@@ -110,6 +139,27 @@ export function readRecurToken(line: string): (RecurHit & { tokenIndex: number; 
 	const hit = findRecur(body);
 	if (!hit) return null;
 	return { ...hit, tokenIndex: at, tokenLength: RECUR_MARK.length + body.trimEnd().length };
+}
+
+export type RecurInLine = RecurHit & { tokenIndex: number; tokenLength: number };
+
+/**
+ * The repeat rule on a todo line, in order of trust:
+ * 1. "🔁 every tuesday" token
+ * 2. "recur weekly" / "repeat mondays" anywhere
+ * 3. with `plain`, a bare rule ending the line: "water plants weekly", "standup every weekday"
+ */
+export function readRecur(line: string, plain = true): RecurInLine | null {
+	const token = readRecurToken(line);
+	if (token) return token;
+	const hits = findAll(line);
+	const kw = hits.find((h) => h.keyword);
+	if (kw) return { ...kw, tokenIndex: kw.index, tokenLength: kw.phrase.length };
+	if (!plain) return null;
+	// End of the todo's own words: ignore trailing tags and date markers
+	const end = line.replace(/(?:\s+(?:#[^\s#]+|[📅✅⏳🛫➕]\s*\d{4}-\d{2}-\d{2}))+\s*$/u, "").trimEnd().length;
+	const tail = hits.find((h) => h.index + h.phrase.length === end);
+	return tail ? { ...tail, tokenIndex: tail.index, tokenLength: tail.phrase.length } : null;
 }
 
 function addDays(d: Date, n: number): Date {

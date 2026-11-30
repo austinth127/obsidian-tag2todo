@@ -3,8 +3,8 @@
 Collect tagged todos from anywhere in your vault into one sidebar. Write `#todo` on a line, say "next tuesday", and it shows up under the right day.
 
 - **One sidebar for every tagged todo**, grouped by date, category or note
-- **Natural-language dates**: "friday", "next tuesday", "in 3 days", "dec 12"
-- **Recurring todos**: `🔁 every monday`, `every month on the 15th`, `every 2 weeks when done`
+- **Natural-language dates**: "friday", "next tuesday", "in 3 days", "dec 12", "12-05"
+- **Recurring todos**: `water plants weekly`, `recur every monday`, `🔁 every month on the 15th`
 - **Multiple lists**: `#todo`, `#ideas`, `#backlog`, `#work/todo`, with a switcher, or all at once
 - **Categories** from nested tags (`#todo/home`, `#ideas/app`), with a multi-select filter and colours
 - **Copy as checklist**: the list on screen, as Markdown, ready to paste
@@ -53,7 +53,7 @@ A todo is done when its box is ticked (`- [x]`), or, for lines without a checkbo
 
 ## Dates
 
-Dates are read from your own wording: "tomorrow", "next tuesday", "in 3 days", "Dec 12", "this weekend". Relative words are read against the note's date (a daily note named `2026-11-26` reads "tomorrow" as the 27th), or the note's creation time otherwise.
+Dates are read from your own wording: "tomorrow", "next tuesday", "in 3 days", "Dec 12", "this weekend", or numbers: `12-05`, `12/05`, `12-05-26`. A number date without a year means the next one coming up, so in November `1-10` is next January. Numbers are month first by default; switch to day first, or off if things like "pages 10-12" get read as dates. Relative words are read against the note's date (a daily note named `2026-11-26` reads "tomorrow" as the 27th), or the note's creation time otherwise.
 
 - A **dashed** date pill means the date was guessed from your wording. Click the pin to write it into the note as `📅 2026-12-01`, which is the format the [Tasks](https://github.com/obsidian-tasks-group/obsidian-tasks) plugin uses.
 - **While typing** on a todo line, a date phrase pops up a suggestion: replace the phrase with `📅 date`, or keep your wording and add the date. Enter accepts, Esc dismisses.
@@ -63,13 +63,21 @@ Dates are read from your own wording: "tomorrow", "next tuesday", "in 3 days", "
 ## Recurring todos
 
 ```markdown
-#todo/home water the plants 🔁 every week 📅 2026-12-03
-- [ ] take out recycling #todo 🔁 every monday
+#todo/home water the plants weekly
+#todo stretch recur daily
+- [ ] gym #todo repeat mondays and thursdays
+- [ ] take out recycling #todo 🔁 every monday 📅 2026-12-07
 ```
+
+A repeat rule counts when it:
+
+- follows `🔁`,
+- follows **recur**, **recurs**, **recurring**, **repeat**, **repeats** or **repeating**, anywhere on the line (`repeat mondays` works without "every"), or
+- ends the todo: `water the plants weekly`, `standup every weekday`. Mid-sentence words don't count, so `write the weekly report` stays a one-off. This one can be turned off in settings.
 
 Ticking a recurring todo moves its `📅` date forward in place instead of marking it done. If you missed a few, it jumps to the next date after today rather than piling up.
 
-Rules: `every day`, `every 3 days`, `every other week`, `daily` / `weekly` / `monthly` / `yearly`, `every tuesday`, `every mon, wed and fri`, `every weekday`, `every weekend`, `every month on the 15th`. Add `when done` to count from the day you tick it instead of the due date. Typing "every monday" on a todo line offers to turn it into a rule.
+Rules: `every day`, `every 3 days`, `every other week`, `daily` / `weekly` / `monthly` / `yearly`, `every tuesday`, `every mon, wed and fri`, `every weekday`, `every weekend`, `every month on the 15th`. Add `when done` to count from the day you tick it instead of the due date. Typing "every monday" or "recur weekly" on a todo line offers to turn it into a `🔁` rule with its first date.
 
 ## The sidebar
 
@@ -88,6 +96,8 @@ Open it from the ribbon icon or the **Open todos** command.
 |---|---|---|
 | Lists | `todo` | Comma-separated root tags, one per list: `todo, ideas, backlog, work/todo` |
 | Due date marker | `📅` | Written before pinned dates |
+| Number dates | Month first | How `12-05` is read: month first, day first, or off |
+| Repeat words without 🔁 | on | A rule ending the todo (`water plants weekly`) repeats |
 | Suggest dates while typing | on | |
 | Unscheduled first | on | Undated todos at the top, so they get triaged |
 | Colourful categories | on | Colours from your theme's palette |
