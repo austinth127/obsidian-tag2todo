@@ -1,6 +1,6 @@
 {
 	"name": "tag2todo",
-	"version": "0.5.0",
+	"version": "0.5.1",
 	"description": "Collect tagged todos into one Obsidian sidebar, with natural-language dates, recurring todos and multiple lists.",
 	"main": "main.js",
 	"type": "module",

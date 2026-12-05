@@ -117,6 +117,8 @@ const plugin: any = {
 	index: { all: () => items, on: () => null },
 	saveSettings: async () => {},
 	refreshViews: () => view.render(),
+	openAt: async (n: Note, line: number) => { showNote(n, line, false); setTab("note"); },
+	openSearch: () => { new (Notice as any)("In Obsidian this opens Search with tag:#…"); return true; },
 	openSettings: () => new (Notice as any)("In Obsidian this opens Tag2Todo's settings"),
 	setLists: async (roots: string[]) => {
 		settings.rootTags = roots;
@@ -131,10 +133,17 @@ const plugin: any = {
 
 const view = new TodoView({} as any, plugin);
 (view as any).app = {
-	vault: { getMarkdownFiles: () => (inbox.text ? [...notes, inbox] : notes) },
-	metadataCache: { getFileCache: (n: Note) => ({ tags: n.text.match(/#[\w/-]+/g) ?? [] }) },
+	vault: {
+		getMarkdownFiles: () => (inbox.text ? [...notes, inbox] : notes),
+		cachedRead: async (n: Note) => n.text,
+	},
+	metadataCache: {
+		getFileCache: (n: Note) => ({
+			tags: n.text.split("\n").flatMap((l, line) => (l.match(/#[\w/-]+/g) ?? []).map((tag) => ({ tag, position: { start: { line } } }))),
+		}),
+	},
 };
-if (location.hash === "#picker") { (view as any).pickerOpen = true; view.render(); }
+if (location.hash.startsWith("#picker")) { (view as any).pickerOpen = true; if (location.hash === "#picker-peek") (view as any).previewTag = "therapy"; view.render(); }
 document.getElementById("sidebar")!.appendChild(view.contentEl);
 // Demo: show what the copy button puts on the clipboard (clipboard is often blocked in embeds)
 {

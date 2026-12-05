@@ -1,4 +1,4 @@
-import { ItemView, Menu, Notice, WorkspaceLeaf, getAllTags, moment, setIcon } from "obsidian";
+import { ItemView, Menu, Notice, TFile, WorkspaceLeaf, getAllTags, parseFrontMatterTags, moment, setIcon } from "obsidian";
 import { buildTagTree, TagNode, buildForest, earliestDue, ExportSection, flatten, formatChecklist, fromISO, toISO, TreeNode } from "./core";
 import type { IndexedTodo } from "./todoIndex";
 import type Tag2TodoPlugin from "./main";
@@ -200,6 +200,57 @@ export class TodoView extends ItemView {
 	private pickerQuery = "";
 	private expanded: Set<string> | null = null;
 
+	private previewTag: string | null = null;
+
+	/** Notes using a tag (or one nested under it), newest first, with the lines it's on. */
+	private renderPreview(parent: HTMLElement, tag: string, depth: number): void {
+		const box = parent.createDiv({ cls: "tag2todo-preview" });
+		box.setCssProps({ "--t2t-depth": String(depth) });
+		const hit = (t: string) => {
+			const l = t.replace(/^#/, "").toLowerCase();
+			return l === tag || l.startsWith(tag + "/");
+		};
+		const found: { file: TFile; lines: { line: number; tag: string }[]; inProps: boolean }[] = [];
+		for (const file of this.app.vault.getMarkdownFiles()) {
+			const cache = this.app.metadataCache.getFileCache(file);
+			if (!cache) continue;
+			const lines = (cache.tags ?? []).filter((t) => hit(t.tag)).map((t) => ({ line: t.position.start.line, tag: t.tag }));
+			const inProps = (parseFrontMatterTags(cache.frontmatter) ?? []).some(hit);
+			if (lines.length || inProps) found.push({ file, lines, inProps });
+		}
+		found.sort((a, b) => b.file.stat.mtime - a.file.stat.mtime);
+
+		const head = box.createDiv({ cls: "tag2todo-preview-head" });
+		head.createSpan({ text: `${found.length} note${found.length === 1 ? "" : "s"}` });
+		const search = head.createEl("a", { text: "Open in search", href: "#" });
+		search.onclick = (e) => {
+			e.preventDefault();
+			if (!this.plugin.openSearch(`tag:#${tag}`)) new Notice("Turn on the core Search plugin to use this");
+		};
+
+		const MAX_NOTES = 30;
+		const MAX_LINES = 3;
+		for (const f of found.slice(0, MAX_NOTES)) {
+			const note = box.createDiv({ cls: "tag2todo-preview-note" });
+			const title = note.createDiv({ cls: "tag2todo-preview-title", text: f.file.basename });
+			title.onclick = () => void this.plugin.openAt(f.file, f.lines[0]?.line ?? -1);
+			if (f.inProps) note.createDiv({ cls: "tag2todo-preview-line is-props", text: "in properties" });
+			// Distinct lines only: one line can carry the tag twice
+			const lines = [...new Map(f.lines.map((l) => [l.line, l])).values()];
+			const shown = lines.slice(0, MAX_LINES).map((l) => {
+				const el = note.createDiv({ cls: "tag2todo-preview-line" });
+				el.onclick = () => void this.plugin.openAt(f.file, l.line);
+				return { el, l };
+			});
+			if (lines.length > MAX_LINES) note.createDiv({ cls: "tag2todo-preview-line is-more", text: `+${lines.length - MAX_LINES} more` });
+			void this.app.vault.cachedRead(f.file).then((text) => {
+				const all = text.split("\n");
+				for (const { el, l } of shown) el.setText((all[l.line] ?? "").trim().replace(/^([-*+]|\d+[.)])\s+(\[.\]\s+)?/, "") || l.tag);
+			});
+		}
+		if (found.length > MAX_NOTES) box.createDiv({ cls: "tag2todo-preview-line is-more", text: `+${found.length - MAX_NOTES} more notes, see search` });
+	}
+
 	/** Every tag in the vault with counts; ticking one makes it a list. */
 	private renderPicker(root: HTMLElement): void {
 		const uses: string[] = [];
@@ -225,6 +276,7 @@ export class TodoView extends ItemView {
 		back.onclick = () => {
 			this.pickerOpen = false;
 			this.pickerQuery = "";
+			this.previewTag = null;
 			this.render();
 		};
 		head.createDiv({ cls: "tag2todo-picker-title", text: "Choose lists" });
@@ -260,11 +312,21 @@ export class TodoView extends ItemView {
 			cb.checked = on;
 			cb.disabled = on && lists.size === 1;
 			r.createSpan({ cls: "tag2todo-pickname", text: label });
+			const peeking = this.previewTag === n.path;
+			if (peeking) r.addClass("is-previewing");
+			const eye = r.createEl("button", { cls: "tag2todo-peek clickable-icon", attr: { "aria-label": peeking ? "Hide notes" : "Show notes with this tag" } });
+			setIcon(eye, peeking ? "eye-off" : "eye");
+			eye.onclick = (e) => {
+				e.stopPropagation();
+				this.previewTag = peeking ? null : n.path;
+				draw();
+			};
 			r.createSpan({ cls: "tag2todo-count", text: String(n.count) });
 			r.onclick = (e) => {
 				if (e.target !== cb) e.preventDefault();
 				if (!cb.disabled) toggle(n.path);
 			};
+			if (peeking) this.renderPreview(body, n.path, depth);
 		};
 
 		const draw = () => {

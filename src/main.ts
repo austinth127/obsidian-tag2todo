@@ -106,14 +106,29 @@ export default class Tag2TodoPlugin extends Plugin {
 	}
 
 	async reveal(item: IndexedTodo): Promise<void> {
+		await this.openAt(item.file, item.line);
+	}
+
+	/** Open a note with the cursor at the end of a line (or at the top for line -1). */
+	async openAt(file: TFile, line: number): Promise<void> {
 		const leaf = this.app.workspace.getLeaf(false);
-		await leaf.openFile(item.file, { eState: { line: item.line } });
+		await leaf.openFile(file, line >= 0 ? { eState: { line } } : {});
 		const view = leaf.view;
-		if (view instanceof MarkdownView) {
-			const pos = { line: item.line, ch: view.editor.getLine(item.line).length };
+		if (line >= 0 && view instanceof MarkdownView) {
+			const pos = { line, ch: view.editor.getLine(line).length };
 			view.editor.setCursor(pos);
 			view.editor.scrollIntoView({ from: pos, to: pos }, true);
 		}
+	}
+
+	/** Run a query in the core Search pane, if it's on. */
+	openSearch(query: string): boolean {
+		// Not in the public API, but long-standing
+		const search = (this.app as unknown as { internalPlugins?: { getPluginById(id: string): { instance?: { openGlobalSearch(q: string): void } } | null } })
+			.internalPlugins?.getPluginById("global-search")?.instance;
+		if (!search) return false;
+		search.openGlobalSearch(query);
+		return true;
 	}
 
 	/** Rewrite one line of a file, after checking it still matches what we indexed. */

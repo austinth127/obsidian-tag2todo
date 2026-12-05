@@ -2,7 +2,7 @@
 import momentLib from "moment";
 export const moment = momentLib;
 
-type ElOpts = { text?: string; cls?: string; attr?: Record<string, string>; type?: string };
+type ElOpts = { text?: string; cls?: string; attr?: Record<string, string>; type?: string; href?: string; placeholder?: string; value?: string };
 declare global {
 	interface HTMLElement {
 		createEl<K extends keyof HTMLElementTagNameMap>(tag: K, o?: ElOpts): HTMLElementTagNameMap[K];
@@ -13,6 +13,7 @@ declare global {
 		toggleClass(c: string, on: boolean): void;
 		setCssProps(props: Record<string, string>): void;
 		setAttr(k: string, v: string): void;
+		setText(t: string): void;
 	}
 }
 const P = HTMLElement.prototype as any;
@@ -21,6 +22,9 @@ P.createEl = function (tag: string, o: ElOpts = {}) {
 	if (o.cls) el.className = o.cls.trim();
 	if (o.text !== undefined) el.textContent = o.text;
 	if (o.type) (el as HTMLInputElement).type = o.type;
+	if (o.href !== undefined) el.setAttribute("href", o.href);
+	if (o.placeholder !== undefined) el.setAttribute("placeholder", o.placeholder);
+	if (o.value !== undefined) (el as HTMLInputElement).value = o.value;
 	for (const [k, v] of Object.entries(o.attr ?? {})) el.setAttribute(k, v);
 	this.appendChild(el);
 	return el;
@@ -31,6 +35,7 @@ P.empty = function () { this.replaceChildren(); };
 P.addClass = function (c: string) { this.classList.add(c); };
 P.toggleClass = function (c: string, on: boolean) { this.classList.toggle(c, on); };
 P.setCssProps = function (props: Record<string, string>) { for (const [k, v] of Object.entries(props)) this.style.setProperty(k, v); };
+P.setText = function (t: string) { this.textContent = t; };
 P.setAttr = function (k: string, v: string) { this.setAttribute(k, v); };
 
 const ICONS: Record<string, string> = {
@@ -72,7 +77,8 @@ export class EditorSuggest<T> {
 	constructor(public app: unknown) {}
 }
 export class TFile {}
-export const getAllTags = (c: { tags?: string[] }) => c.tags ?? [];
+export const getAllTags = (c: { tags?: { tag: string }[] }) => (c.tags ?? []).map((t) => t.tag);
+export const parseFrontMatterTags = () => null;
 export class PluginSettingTab {}
 
 /** Minimal Obsidian Menu: a popover with icon, title, check mark and separators. */

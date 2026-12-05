@@ -103,7 +103,7 @@ Open it from the ribbon icon or the **Open todos** command.
   - **By date / By tag / By note** groups the list. Within a date group, the most recently edited notes come first.
   - **Show done** shows or hides finished todos.
   - **Copy as checklist** puts the current view on the clipboard as Markdown, respecting the list, grouping, done toggle and filter. The copy has no tags or `📅` markers, so pasting it into a note doesn't create duplicate todos.
-  - **Choose lists…** swaps the sidebar for every tag in your vault, as a tree with counts. Tick a tag to make it a list, untick to drop it, then use the back arrow to return.
+  - **Choose lists…** swaps the sidebar for every tag in your vault, as a tree with counts. Tick a tag to make it a list, untick to drop it, then use the back arrow to return. The eye on a tag previews the notes that use it, with the matching lines: tap one to jump there, or open the tag in Search. Handy for tag cleanup.
   - **Plugin settings** opens the settings page.
 - Click a todo to jump to its line.
 
