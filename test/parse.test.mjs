@@ -6,7 +6,7 @@ import path from "node:path";
 
 const out = await esbuild.build({ entryPoints: ["src/core/index.ts"], bundle: true, format: "esm", write: false, platform: "node" });
 const mod = await import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].text).toString("base64"));
-const { parseTodos, buildForest, flatten, earliestDue, dateEndingAt, findDates, findRecur, recurEndingAt, nextDue, toggleDoneLine } = mod;
+const { parseTodos, buildForest, flatten, earliestDue, dateEndingAt, findDates, findRecur, recurEndingAt, nextDue, toggleDoneLine, buildTagTree } = mod;
 
 const ref = new Date(2026, 10, 26); // Thu Nov 26 2026
 const opts = { rootTag: "todo", referenceDate: ref, dateToken: "📅" };
@@ -258,6 +258,14 @@ t("tree: open child of a done parent stands alone; hidden parent frees children"
 	assert.deepEqual(buildForest(items, (i) => i.file.path).map((r) => r.item.text), ["trip", "socks"]);
 	const noPack = items.filter((i) => i.text !== "trip");
 	assert.deepEqual(buildForest(noPack, (i) => i.file.path).map((r) => r.item.text), ["pack", "socks"]);
+});
+
+t("tag tree: nested counts, case merged", () => {
+	const tree = buildTagTree(["#todo", "#Todo/home", "#todo/home", "#ideas", "#todo/work/q1"]);
+	assert.deepEqual(tree.map((n) => [n.path, n.count]), [["ideas", 1], ["todo", 4]]);
+	const todo = tree[1];
+	assert.deepEqual(todo.kids.map((n) => [n.path, n.name, n.count]), [["todo/home", "home", 2], ["todo/work", "work", 1]]);
+	assert.equal(todo.kids[1].kids[0].path, "todo/work/q1");
 });
 
 console.log(`\n${n} passed`);

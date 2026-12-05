@@ -14,6 +14,7 @@ Ideas and known gaps, not yet scheduled. Newest at the bottom of each section.
 - **Multiple lists + colours** (2026-11-29): `Lists` setting (todo, ideas, work/todo…), switcher at top of sidebar (All or one list), categories coloured by stable hash of the theme palette. Filters stored as `root/top`; old settings migrate.
 - **Number dates + plain repeat words** (2026-11-29): `12-05` (month/day-first/off setting); `recur weekly`, `repeat mondays`, trailing `weekly` count as repeats (trailing form has a toggle).
 - **Child tasks + steps** (2026-11-30): nested todos render as a tree under their parent in every view (date view places a tree by its earliest open date). Ticking a parent ticks open children. Numbered checkbox siblings are sequential: later open steps are greyed as waiting.
+- **List picker + ⋯ menu** (2026-12-05): "Choose lists…" swaps the sidebar for a tree of every vault tag with counts (from the metadata cache); ticking makes it a list. Grouping, show done, copy and settings moved into a ⋯ menu next to the list tabs.
 
 ## Known gaps
 

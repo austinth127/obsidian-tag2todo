@@ -6,7 +6,7 @@ Collect tagged todos from anywhere in your vault into one sidebar. Write `#todo`
 - **Natural-language dates**: "friday", "next tuesday", "in 3 days", "dec 12", "12-05"
 - **Subtasks and steps**: nested checklists stay nested; numbered ones go in order
 - **Recurring todos**: `water plants weekly`, `recur every monday`, `🔁 every month on the 15th`
-- **Multiple lists**: `#todo`, `#ideas`, `#backlog`, `#work/todo`, with a switcher, or all at once
+- **Multiple lists**: `#todo`, `#ideas`, `#backlog`, `#work/todo`, with tabs to switch, or all at once; pick them from your vault's tags right in the sidebar
 - **Categories** from nested tags (`#todo/home`, `#ideas/app`), with a multi-select filter and colours
 - **Copy as checklist**: the list on screen, as Markdown, ready to paste
 - Works on desktop and mobile. Everything stays local; no network access.
@@ -97,11 +97,14 @@ Rules: `every day`, `every 3 days`, `every other week`, `daily` / `weekly` / `mo
 
 Open it from the ribbon icon or the **Open todos** command.
 
-- **Lists**: with more than one list set up, chips at the top switch between them, or show all.
-- **Date / Tag / Note** tabs group the list. Within a date group, the most recently edited notes come first.
-- **Eye** shows or hides done todos.
-- **Category filter**: tap to open, select any number of categories. Collapsed, it shows the selected ones that fit on one line, then `+N`.
-- **Copy** puts the current view on the clipboard as a Markdown checklist, respecting the list, tab, done toggle and filter. The copy has no tags or `📅` markers, so pasting it into a note doesn't create duplicate todos.
+- **List tabs** across the top switch between lists, or show all of them.
+- **Category filter** under the tabs: tap to open, select any number of categories. Collapsed, it shows the selected ones that fit on one line, then `+N`.
+- The **⋯ menu** holds the rest:
+  - **By date / By tag / By note** groups the list. Within a date group, the most recently edited notes come first.
+  - **Show done** shows or hides finished todos.
+  - **Copy as checklist** puts the current view on the clipboard as Markdown, respecting the list, grouping, done toggle and filter. The copy has no tags or `📅` markers, so pasting it into a note doesn't create duplicate todos.
+  - **Choose lists…** swaps the sidebar for every tag in your vault, as a tree with counts. Tick a tag to make it a list, untick to drop it, then use the back arrow to return.
+  - **Plugin settings** opens the settings page.
 - Click a todo to jump to its line.
 
 ## Settings

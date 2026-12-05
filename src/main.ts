@@ -1,5 +1,5 @@
 import { MarkdownView, Notice, Plugin, TFile, moment } from "obsidian";
-import { findDates, formatToken, pinDateLine, toggleDoneLine, tokenRegex } from "./core";
+import { findDates, formatToken, normaliseRoots, pinDateLine, toggleDoneLine, tokenRegex } from "./core";
 import { IndexedTodo, TodoIndex } from "./todoIndex";
 import { DEFAULT_SETTINGS, Tag2TodoSettings, Tag2TodoSettingTab } from "./settings";
 import { DateSuggest } from "./suggest";
@@ -67,6 +67,26 @@ export default class Tag2TodoPlugin extends Plugin {
 
 	async saveSettings(): Promise<void> {
 		await this.saveData(this.settings);
+	}
+
+	/** Replace the set of lists (root tags) and re-index. */
+	async setLists(roots: string[]): Promise<void> {
+		const s = this.settings;
+		const next = normaliseRoots(roots);
+		if (!next.length) return;
+		s.rootTags = next;
+		if (!next.includes(s.activeRoot)) s.activeRoot = "";
+		const owns = (k: string) => next.some((r) => k === r || k.startsWith(r + "/"));
+		s.tagFilters = s.tagFilters.filter(owns);
+		await this.saveSettings();
+		await this.index.rebuild();
+	}
+
+	openSettings(): void {
+		// Not in the public API, but stable for years
+		const setting = (this.app as unknown as { setting?: { open(): void; openTabById(id: string): void } }).setting;
+		setting?.open();
+		setting?.openTabById(this.manifest.id);
 	}
 
 	refreshViews(): void {

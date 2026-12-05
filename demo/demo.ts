@@ -1,5 +1,6 @@
 import { parseTodos, noteReferenceDate, toggleDoneLine, pinDateLine } from "../src/core";
 import { TodoView } from "../src/view";
+import { Notice } from "obsidian";
 import { DateSuggest } from "../src/suggest";
 import { DEFAULT_SETTINGS } from "../src/settings";
 import type { IndexedTodo } from "../src/todoIndex";
@@ -24,7 +25,15 @@ const notes: Note[] = [
 		"- [x] Return trash cans",
 		"",
 		"#todo/home call landlord about the sink tomorrow",
+		"",
+		"Ask about the sleep stuff from last week #therapy/question",
+		"Finished chapter 4 #reading",
 	].join("\n"), 2),
+	mk("Journal/" + iso(-3) + ".md", [
+		"How do I say no without the guilt? #therapy/question",
+		"Felt calmer after the walk #therapy/win",
+		"#reading the overstory, 40 pages",
+	].join("\n"), 30),
 	mk("Journal/" + iso(-6) + ".md", [
 		"#todo/home deep clean the fridge monday",
 		"#todo/obsidian try the nested list plugin",
@@ -108,6 +117,12 @@ const plugin: any = {
 	index: { all: () => items, on: () => null },
 	saveSettings: async () => {},
 	refreshViews: () => view.render(),
+	openSettings: () => new (Notice as any)("In Obsidian this opens Tag2Todo's settings"),
+	setLists: async (roots: string[]) => {
+		settings.rootTags = roots;
+		if (!roots.includes(settings.activeRoot)) settings.activeRoot = "";
+		refresh();
+	},
 	toggleDone: async (i: IndexedTodo) => editLine(i, (l) => toggleDoneLine(l, i, settings.dateToken)),
 	pinDate: async (i: IndexedTodo) => editLine(i, (l) => pinDateLine(l, i, settings.dateToken)),
 	reveal: async (i: IndexedTodo) => { showNote(i.file as any, i.line, false); setTab("note"); },
@@ -115,6 +130,11 @@ const plugin: any = {
 };
 
 const view = new TodoView({} as any, plugin);
+(view as any).app = {
+	vault: { getMarkdownFiles: () => (inbox.text ? [...notes, inbox] : notes) },
+	metadataCache: { getFileCache: (n: Note) => ({ tags: n.text.match(/#[\w/-]+/g) ?? [] }) },
+};
+if (location.hash === "#picker") { (view as any).pickerOpen = true; view.render(); }
 document.getElementById("sidebar")!.appendChild(view.contentEl);
 // Demo: show what the copy button puts on the clipboard (clipboard is often blocked in embeds)
 {

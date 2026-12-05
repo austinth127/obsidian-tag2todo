@@ -1,5 +1,5 @@
-import { ItemView, Notice, WorkspaceLeaf, moment, setIcon } from "obsidian";
-import { buildForest, earliestDue, ExportSection, flatten, formatChecklist, fromISO, toISO, TreeNode } from "./core";
+import { ItemView, Menu, Notice, WorkspaceLeaf, getAllTags, moment, setIcon } from "obsidian";
+import { buildTagTree, TagNode, buildForest, earliestDue, ExportSection, flatten, formatChecklist, fromISO, toISO, TreeNode } from "./core";
 import type { IndexedTodo } from "./todoIndex";
 import type Tag2TodoPlugin from "./main";
 import type { GroupBy } from "./settings";
@@ -63,6 +63,12 @@ export class TodoView extends ItemView {
 		return "list-checks";
 	}
 
+	private ro: ResizeObserver | null = null;
+
+	async onClose(): Promise<void> {
+		this.ro?.disconnect();
+	}
+
 	async onOpen(): Promise<void> {
 		this.registerEvent(this.plugin.index.on("changed", () => this.render()));
 		this.render();
@@ -77,6 +83,11 @@ export class TodoView extends ItemView {
 		root.empty();
 		root.addClass("tag2todo-view");
 		root.toggleClass("tag2todo-colours", this.s.colours);
+		root.toggleClass("is-picking", this.pickerOpen);
+		if (this.pickerOpen) {
+			this.renderPicker(root);
+			return;
+		}
 
 		const all = this.plugin.index.all();
 		if (this.s.activeRoot && !this.s.rootTags.includes(this.s.activeRoot)) this.s.activeRoot = "";
@@ -87,8 +98,8 @@ export class TodoView extends ItemView {
 
 		const sections = this.buildSections(visible, this.s.groupBy);
 		this.current = sections;
-		this.renderLists(root, all.filter((i) => !i.done));
-		this.renderToolbar(root, open);
+		this.renderHeader(root, all.filter((i) => !i.done));
+		this.renderTagFilter(root, open);
 
 		if (!sections.some((s) => s.roots.length)) {
 			const roots = this.s.activeRoot ? [this.s.activeRoot] : this.s.rootTags;
@@ -124,50 +135,166 @@ export class TodoView extends ItemView {
 		return top || "No category";
 	}
 
-	/** List switcher: All · todo · ideas … (only with more than one list) */
-	private renderLists(root: HTMLElement, open: IndexedTodo[]): void {
-		if (this.s.rootTags.length < 2) return;
+	/** Top row: one tab per list, then the ⋯ menu. */
+	private renderHeader(root: HTMLElement, open: IndexedTodo[]): void {
 		const counts = new Map<string, number>();
 		for (const i of open) counts.set(i.root, (counts.get(i.root) ?? 0) + 1);
-		const bar = root.createDiv({ cls: "tag2todo-lists" });
+		const head = root.createDiv({ cls: "tag2todo-head" });
+		const bar = head.createDiv({ cls: "tag2todo-lists" });
 		const chip = (label: string, value: string, n: number) => {
 			const b = bar.createEl("button", { cls: "tag2todo-list-chip" + (this.s.activeRoot === value ? " is-active" : "") });
 			b.createSpan({ text: label });
 			b.createSpan({ cls: "tag2todo-count", text: String(n) });
 			b.onclick = () => void this.update({ activeRoot: value });
 		};
-		chip("All", "", open.length);
-		// Same order as entered in settings; "work/todo" -> "Work/Todo"
+		// "work/todo" -> "Work/Todo"
 		const title = (r: string) => r.split("/").map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join("/");
-		for (const r of this.s.rootTags) chip(title(r), r, counts.get(r) ?? 0);
-	}
-
-	private renderToolbar(root: HTMLElement, open: IndexedTodo[]): void {
-		const bar = root.createDiv({ cls: "tag2todo-toolbar" });
-
-		const modes: [GroupBy, string][] = [
-			["date", "Date"],
-			["tag", "Tag"],
-			["note", "Note"],
-		];
-		const seg = bar.createDiv({ cls: "tag2todo-seg" });
-		for (const [m, label] of modes) {
-			const b = seg.createEl("button", { text: label, cls: this.s.groupBy === m ? "is-active" : "" });
-			b.onclick = () => this.update({ groupBy: m });
+		if (this.s.rootTags.length > 1) {
+			chip("All", "", open.length);
+			for (const r of this.s.rootTags) chip(title(r), r, counts.get(r) ?? 0);
+		} else {
+			const r = this.s.rootTags[0]!;
+			const b = bar.createDiv({ cls: "tag2todo-list-chip is-active is-static" });
+			b.createSpan({ text: title(r) });
+			b.createSpan({ cls: "tag2todo-count", text: String(counts.get(r) ?? 0) });
 		}
 
-		const done = bar.createEl("button", { cls: "tag2todo-icon-btn clickable-icon", attr: { "aria-label": this.s.showDone ? "Hide done" : "Show done" } });
-		setIcon(done, this.s.showDone ? "eye" : "eye-off");
-		done.onclick = () => this.update({ showDone: !this.s.showDone });
-
-		const copy = bar.createEl("button", { cls: "tag2todo-icon-btn clickable-icon", attr: { "aria-label": "Copy list as checklist" } });
-		setIcon(copy, "copy");
-		copy.onclick = () => void this.copyChecklist();
-
-		this.renderTagFilter(root, open);
+		const more = head.createEl("button", { cls: "tag2todo-icon-btn clickable-icon", attr: { "aria-label": "View options" } });
+		setIcon(more, "more-horizontal");
+		more.onclick = (e) => this.openMenu(e);
 	}
 
-	private ro: ResizeObserver | null = null;
+	private openMenu(e: MouseEvent): void {
+		const menu = new Menu();
+		const modes: [GroupBy, string, string][] = [
+			["date", "By date", "calendar"],
+			["tag", "By tag", "tag"],
+			["note", "By note", "file-text"],
+		];
+		for (const [m, label, icon] of modes)
+			menu.addItem((i) => i.setTitle(label).setIcon(icon).setChecked(this.s.groupBy === m).onClick(() => void this.update({ groupBy: m })));
+		menu.addSeparator();
+		menu.addItem((i) =>
+			i
+				.setTitle("Show done")
+				.setIcon("check-check")
+				.setChecked(this.s.showDone)
+				.onClick(() => void this.update({ showDone: !this.s.showDone })),
+		);
+		menu.addItem((i) => i.setTitle("Copy as checklist").setIcon("copy").onClick(() => void this.copyChecklist()));
+		menu.addSeparator();
+		menu.addItem((i) =>
+			i
+				.setTitle("Choose lists…")
+				.setIcon("tags")
+				.onClick(() => {
+					this.pickerOpen = true;
+					this.render();
+				}),
+		);
+		menu.addItem((i) => i.setTitle("Plugin settings").setIcon("settings").onClick(() => this.plugin.openSettings()));
+		menu.showAtMouseEvent(e);
+	}
+
+	private pickerOpen = false;
+	private pickerQuery = "";
+	private expanded: Set<string> | null = null;
+
+	/** Every tag in the vault with counts; ticking one makes it a list. */
+	private renderPicker(root: HTMLElement): void {
+		const uses: string[] = [];
+		for (const f of this.app.vault.getMarkdownFiles()) {
+			const cache = this.app.metadataCache.getFileCache(f);
+			if (cache) uses.push(...(getAllTags(cache) ?? []));
+		}
+		const tree = buildTagTree(uses);
+		const lists = new Set(this.s.rootTags);
+		// Start with the branches that hold a list open
+		if (!this.expanded) {
+			this.expanded = new Set();
+			for (const r of lists) {
+				const parts = r.split("/");
+				for (let i = 1; i < parts.length; i++) this.expanded.add(parts.slice(0, i).join("/"));
+			}
+		}
+
+		const box = root.createDiv({ cls: "tag2todo-picker" });
+		const head = box.createDiv({ cls: "tag2todo-picker-head" });
+		const back = head.createEl("button", { cls: "tag2todo-icon-btn clickable-icon", attr: { "aria-label": "Back to todos" } });
+		setIcon(back, "arrow-left");
+		back.onclick = () => {
+			this.pickerOpen = false;
+			this.pickerQuery = "";
+			this.render();
+		};
+		head.createDiv({ cls: "tag2todo-picker-title", text: "Choose lists" });
+		box.createDiv({ cls: "tag2todo-picker-hint", text: "Ticked tags are lists. Each one collects its nested tags too." });
+		const search = box.createEl("input", { cls: "tag2todo-picker-search", type: "search", placeholder: "Filter tags…", value: this.pickerQuery });
+		const body = box.createDiv({ cls: "tag2todo-picker-body" });
+
+		const toggle = (path: string) => {
+			const next = lists.has(path) ? this.s.rootTags.filter((r) => r !== path) : [...this.s.rootTags, path];
+			if (!next.length) {
+				new Notice("Keep at least one list");
+				return;
+			}
+			void this.plugin.setLists(next);
+		};
+
+		const row = (n: TagNode, depth: number, label: string, caret: boolean) => {
+			const on = lists.has(n.path);
+			const r = body.createDiv({ cls: "tag2todo-pickrow" + (on ? " is-list" : "") });
+			r.setCssProps({ "--t2t-depth": String(depth) });
+			const c = r.createSpan({ cls: "tag2todo-caret" });
+			if (caret && n.kids.length) {
+				const open = this.expanded!.has(n.path);
+				setIcon(c, open ? "chevron-down" : "chevron-right");
+				c.onclick = (e) => {
+					e.stopPropagation();
+					if (open) this.expanded!.delete(n.path);
+					else this.expanded!.add(n.path);
+					draw();
+				};
+			}
+			const cb = r.createEl("input", { type: "checkbox" });
+			cb.checked = on;
+			cb.disabled = on && lists.size === 1;
+			r.createSpan({ cls: "tag2todo-pickname", text: label });
+			r.createSpan({ cls: "tag2todo-count", text: String(n.count) });
+			r.onclick = (e) => {
+				if (e.target !== cb) e.preventDefault();
+				if (!cb.disabled) toggle(n.path);
+			};
+		};
+
+		const draw = () => {
+			body.empty();
+			const q = this.pickerQuery.trim().toLowerCase().replace(/^#/, "");
+			if (q) {
+				// Flat, full paths
+				const hits: TagNode[] = [];
+				const walk = (ns: TagNode[]) => ns.forEach((n) => (n.path.includes(q) && hits.push(n), walk(n.kids)));
+				walk(tree);
+				for (const n of hits.slice(0, 200)) row(n, 0, "#" + n.path, false);
+				if (!hits.length) body.createDiv({ cls: "tag2todo-picker-hint", text: "No tags match." });
+				return;
+			}
+			const walk = (ns: TagNode[], d: number) => {
+				for (const n of ns) {
+					row(n, d, (d ? "" : "#") + n.name, true);
+					if (this.expanded!.has(n.path)) walk(n.kids, d + 1);
+				}
+			};
+			walk(tree, 0);
+			if (!tree.length) body.createDiv({ cls: "tag2todo-picker-hint", text: "No tags in this vault yet." });
+		};
+		search.oninput = () => {
+			this.pickerQuery = search.value;
+			draw();
+		};
+		draw();
+	}
+
 	private current: Section[] = [];
 
 	/** The list as shown: current tab, done toggle and tag filter. Collapsed sections are included. */
@@ -212,10 +339,6 @@ export class TodoView extends ItemView {
 		} catch {
 			new Notice("Couldn't reach the clipboard");
 		}
-	}
-
-	async onClose(): Promise<void> {
-		this.ro?.disconnect();
 	}
 
 	/** Accordion of top-level subtags, multi-select. Collapsed: selected tags that fit on one line, then "+N". */
